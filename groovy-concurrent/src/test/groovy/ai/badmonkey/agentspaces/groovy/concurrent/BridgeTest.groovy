@@ -98,6 +98,21 @@ class BridgeTest {
 
     @Test
     @Timeout(60L)
+    void aShorterRenewalNeverClosesAChannelSooner() {
+        // SPEC 7.2: the subscription's renewal never shortens its lease, so the channel's close keeps the
+        // later time too, and the channel keeps delivering while its subscription runs (RE-L-04).
+        Space s = space('lease')
+        def channel = s.channel(ItTask, lease: '1h')
+        channel.renew('100ms')
+        Thread.sleep(1000)
+        assertThat(channel.closed).as('still open after the shorter renewal').isFalse()
+        s << new ItTask('after-renewal', 1)
+        assertThat(AsyncSupport.await(channel.receive()).entry().topic()).isEqualTo('after-renewal')
+        channel.close()
+    }
+
+    @Test
+    @Timeout(60L)
     void aBroadcastFeedsEverySubscriberFromOneSubscription() {
         Space s = space('fan')
         def fan = s.broadcast(ItTask, on: ['written'])

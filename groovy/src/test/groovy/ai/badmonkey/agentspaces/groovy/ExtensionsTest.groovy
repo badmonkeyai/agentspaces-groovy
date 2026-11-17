@@ -57,7 +57,7 @@ class ExtensionsTest {
 
     @BeforeAll
     void start() {
-        runtime = Fleets.start(Fleets.freePort(), 0, 'write', 'read', 'take', 'lapse', 'notify', 'ginq', 'use', 'numbers')
+        runtime = Fleets.start(Fleets.freePort(), 0, 'write', 'read', 'take', 'lapse', 'notify', 'ginq', 'use', 'numbers', 'renew')
     }
 
     @AfterAll
@@ -146,6 +146,25 @@ class ExtensionsTest {
         assertThat(s.all(ItReading, where: [count: anyOf(1, 3)])*.topic()).as('anyOf over a long field').containsExactlyInAnyOrder('a', 'c')
         assertThat(s.all(ItReading, where: [count: gte(2L), ratio: lt(2.5d)])*.topic()).as('bounds of the field\'s own class still match').containsExactly('b')
         assertThat(s.take(ItReading, timeout: '2s', where: [count: gte(3)])).as('a take claim judged by the fabric').hasValueSatisfying { assertThat(it.entry().topic()).isEqualTo('c') }
+    }
+
+    @Test
+    void renewNeverShortensALeaseAndCancelIsHowAnEntryEndsSooner() {
+        // SPEC 7.2 (v0.1.35): renew('1s') passes through to the core, which keeps the later expiry (RE-L-04).
+        Space s = space('renew')
+        def handle = s.write(new ItTask('long', 1), '1h')
+        long written = s.entries(ItTask).first().lease().expiresAtMillis()
+        handle.renew('1s')
+        assertThat(s.entries(ItTask).first().lease().expiresAtMillis()).as('a shorter renewal changes nothing').isEqualTo(written)
+        handle.renew('2h')
+        assertThat(s.entries(ItTask).first().lease().expiresAtMillis()).as('a longer one extends')
+                .isGreaterThan(written + Duration.ofMinutes(50).toMillis())
+        handle.cancel()
+        assertThat(s.all(ItTask)).isEmpty()
+        assertThatThrownBy { handle.renew('1h') }.isInstanceOf(ai.badmonkey.agentspaces.api.error.LeaseExpiredException)
+        s.write(new ItTask('long', 1), '30s')
+        assertThat(s.entries(ItTask).first().lease().expiresAtMillis()).as('the rewrite carries the shorter lease')
+                .isLessThan(System.currentTimeMillis() + 60_000L)
     }
 
     @Test

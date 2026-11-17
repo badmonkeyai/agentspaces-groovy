@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit
  * An {@code AsyncChannel} fed by one space subscription (SRAD section 3.6,
  * GR-C-05, GR-Q-REL-03): closing either side closes both, and the channel
  * closes itself when the subscription's lease would lapse unless
- * {@link #renew} extends it. Groovy marks {@code groovy.concurrent}
+ * {@link #renew} extends it (never shorter, as the subscription's own lease). Groovy marks {@code groovy.concurrent}
  * incubating; this artifact is where that dependency lives.
  */
 @CompileStatic
@@ -39,6 +39,8 @@ final class SubscribedChannel<T> implements AsyncChannel<T> {
     private final AsyncChannel<T> inner
     private volatile Subscription subscription
     private volatile ScheduledFuture<?> expiry
+    /** When the scheduled close fires, in nanoTime; a renewal only ever moves it later. */
+    private long closesAt
 
     SubscribedChannel(int buffer) {
         this.inner = buffer > 0 ? AsyncChannel.<T> create(buffer) : AsyncChannel.<T> create()
@@ -50,15 +52,28 @@ final class SubscribedChannel<T> implements AsyncChannel<T> {
         schedule(lease)
     }
 
-    private void schedule(Duration lease) {
+    /**
+     * Moves the close to {@code lease} from now when that is later than the close already scheduled. The
+     * subscription's own renewal never shortens its lease (SPEC section 7.2), so a channel that closed
+     * sooner would stop delivering while its subscription still ran.
+     */
+    private synchronized void schedule(Duration lease) {
+        long at = System.nanoTime() + lease.toNanos()
         ScheduledFuture<?> previous = expiry
         if (previous != null) {
+            if (at - closesAt <= 0) {
+                return
+            }
             previous.cancel(false)
         }
+        closesAt = at
         expiry = AsyncSupport.scheduler.schedule({ -> close() } as Runnable, lease.toMillis(), TimeUnit.MILLISECONDS)
     }
 
-    /** Extends the subscription's lease and the channel's life with it. */
+    /**
+     * Extends the subscription's lease and the channel's life with it, to at least {@code extension} from
+     * now. Like every renewal it never shortens either; {@link #close()} ends both sooner.
+     */
     void renew(Object extension) {
         Duration more = Coercions.duration(extension)
         subscription?.renew(more)

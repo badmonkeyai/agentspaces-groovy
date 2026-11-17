@@ -15,6 +15,8 @@ space.take(Task, lease: '10m', timeout: '2s')         // Optional<TakenEntry<Tas
 space.take(Task, lease: '10m') { Task t -> new Quote(...) }   // take, run, complete with the result; null completes without one; a throw lets the lease lapse
 space.use(Task, lease: '10m') { TakenEntry<Task> taken -> ... }  // take, run, complete without a result
 space.notify(Task, lease: '1h', on: 'written') { SpaceEvent e -> ... }   // Subscription
+handle.renew('10m'); taken.renew('30s'); subscription.renew('1h')   // at least that long from now; never shorter
+handle.cancel()                                        // ends an entry sooner; write it again for a shorter lease
 votes.propose(id: 'm-1', question: 'ship?', options: ['yes', 'no'], quorum: 2); votes.cast('m-1', 'yes')
 aggregate.settled('epoch', ticks: 20, tolerance: 0.01)
 content.publish(file, name: 'weights.bin', pieceSize: '1m')          // group.content: the content swarm (content { enabled } in the fleet DSL)
@@ -24,6 +26,16 @@ def facts = pdt().ref('facts', PMap)                                 // pdt { en
 facts.swap { it + [total: 3, owner: 'ana'] }                          // a new version every member merges; facts.value.total, facts.value['owner']
 pdt().pin(facts.value.root(), copies: 2, lease: '30d')               // the group's content stores hold the root; pdt().status(root).copies
 ```
+
+`renew` extends a lease to at least the given time from now and never
+shortens it (SPEC section 7.2): the new expiry is the later of the current
+one and now plus the extension. A shorter renewal succeeds and changes
+nothing; the space counts it and logs the first one
+(`agentspaces.space.renew-shortening-log`). To end an entry sooner, `cancel()`
+it, and write it again with the shorter lease if it should stay. Only the
+entry's issuer renews it, while it is present and unexpired: a gone or lapsed
+entry throws `LeaseExpiredException`. A take renews the same way; to give a
+task back early, let its lease lapse.
 
 `group.content` is the group's content swarm (SPEC v0.1.23 §8
 and annex G) once `content { enabled }` is in the

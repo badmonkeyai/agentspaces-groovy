@@ -36,6 +36,32 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy
 class FleetDslTest {
 
     @Test
+    void theReplicationBlocksBindTheStartersStrictKeys() {
+        // srad/replication-by-entry.md appendix D: agentspaces.gossip.* and agentspaces.space.*, map-valued in
+        // the starter, take keywords in either spelling, and the starter refuses a misspelt one (RE-L-04).
+        AgentSpacesProperties bound = PropertiesLoader.map(Fleet.tree {
+            gossip { audit false; auditSessions 2; 'audit-budget'(65536); probeHashStreams 16 }
+            space { horizon 'legacy'; renewShorteningLog false }
+        })
+        bound.refuseUnknownKeys()
+        assertThat(bound.audit()).isFalse()
+        assertThat(bound.auditSessions()).isEqualTo(2)
+        assertThat(bound.auditBudget()).isEqualTo(65536L)
+        assertThat(bound.probeHashStreams()).isEqualTo(16)
+        assertThat(bound.horizonPerEntry()).isFalse()
+        assertThat(bound.renewShorteningLog()).isFalse()
+
+        AgentSpacesProperties defaults = PropertiesLoader.map(Fleet.tree { bind '127.0.0.1:7591' })
+        assertThat(defaults.audit()).as('audit is on by default').isTrue()
+        assertThat(defaults.horizonPerEntry()).as('the per-entry horizon is on by default').isTrue()
+
+        AgentSpacesProperties misspelt = PropertiesLoader.map(Fleet.tree { gossip { auditBudjet 65536 } })
+        assertThatThrownBy { misspelt.refuseUnknownKeys() }
+                .isInstanceOf(IllegalStateException).hasMessageContaining('agentspaces.gossip.auditBudjet')
+                .hasMessageContaining('audit-budget')
+    }
+
+    @Test
     void theDslAndTheYamlOfOneConfigurationProduceEqualTrees() {
         Map<String, Object> fromDsl = Fleet.tree {
             bind '127.0.0.1:7591'

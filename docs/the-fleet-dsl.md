@@ -44,3 +44,27 @@ and `PeerNodeCustomizer`s are Spring beans with no runtime equivalent; the
 runtime joins with each group's seeds, multicast when enabled, and the default
 bootstrap chain. `capabilities { gossipLearn() }` gives the same learner the
 starter builds, pure averaging with no metrics space.
+
+The replication settings are two map-valued blocks, the starter's strict
+`agentspaces.gossip.*` and `agentspaces.space.*` (srad/replication-by-entry.md
+appendix D). A key may be written camel-case or quoted kebab-case. Most fleets
+leave both out:
+
+```groovy
+gossip { audit true; auditSessions 4; auditBudget 1048576; probeHashStreams 32 }
+space { horizon 'per-entry'; renewShorteningLog true }
+```
+
+- `gossip.audit` (on by default) advertises `wire.ae=2`. Toward a member that
+  advertises it too, a space is compared by its fingerprinted trie and only
+  the entries that differ are fetched (SPEC annex I.6). `auditBudget` is in
+  bytes, from 4096 to 4194304.
+- `space.horizon 'per-entry'` (the default) advertises `wire.horizon=1`. Once
+  every member of a space's view advertises it, a withdrawn entry is forgotten
+  by its own lease (SPEC section 7.3). `'legacy'` keeps 2 x maxLease. Set it
+  on a peer that renews for an identity another peer renews at the same time.
+- `space.renewShorteningLog` logs the first renewal that asks for less than its
+  lease has left. Such a renewal changes nothing, since a renewal never
+  shortens a lease.
+- An unknown key in either block refuses at start, naming the keys the block
+  takes.

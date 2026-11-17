@@ -33,6 +33,9 @@ def decided = votes.decisionVar('m-1')                 // a DataflowVariable bou
 ```
 
 A channel is fed by one subscription; closing either side closes both, and a
-channel closes itself when its lease would lapse unless `renew`ed. A full
+channel closes itself when its lease would lapse unless `renew`ed. Like every
+renewal, `channel.renew('5m')` extends the lease to at least five minutes from
+now and never shortens it, so a shorter renewal leaves the channel open as
+long as before; `close()` ends it sooner. A full
 buffer blocks the subscription's listener: a slow consumer slows this peer's
 event delivery and leaves the fabric alone.

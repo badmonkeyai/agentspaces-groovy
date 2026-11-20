@@ -62,7 +62,7 @@ The [documents](docs/README.md) add the rest: the one-file peer in detail, the c
 
 ## What it is
 
-- One-file peers with `@Grab`, and the same agents as compiled classes.
+- One-file peers with `@Grab`, compiled agents, and an optional [desktop console](docs/console.md) with executable blocks, fleet browsing, and typed message tools.
 - A fleet DSL whose keys are the Spring starter's properties, and an agent DSL with one closure per verb.
 - GDK-style extensions on the Space API, coercions, and the `where:` template DSL.
 - `await` and channels over space subscriptions in `agentspaces-groovy-concurrent`.

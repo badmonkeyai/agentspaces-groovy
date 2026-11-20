@@ -1,0 +1,89 @@
+{
+  "formatVersion" : 1,
+  "id" : "8b8ca381-9af8-474d-81ee-695201a8e34b",
+  "title" : "Shared shop: worker",
+  "session" : {
+    "configRef" : "worker.yaml",
+    "defaultGroup" : "shop"
+  },
+  "blocks" : [ {
+    "id" : "ab905f20-62cb-4f4c-b0ad-2225d7f614e1",
+    "kind" : "markdown",
+    "title" : "Welcome",
+    "enabled" : true,
+    "source" : "# Build a tiny shared shop\nClick **▶ Run notebook** at the top. It starts a local peer, creates a catalogue, starts a shipping worker, and sends an order.\n\nThe **Objects** table on the right shows three products. Click a product for details. Right-click **catalogue** in the left menu, or click **+ New object**, to add one with a form.\n\nNothing runs until you click Run. This example uses local development security."
+  }, {
+    "id" : "c19106b7-f1cd-484c-a337-8b9453c9c7b5",
+    "kind" : "code",
+    "title" : "Types",
+    "enabled" : true,
+    "source" : "package shop\nrecord Product(String sku, String name, int stock, double price) {}\nrecord Order(String orderId, String item) {}\nrecord Shipment(String orderId, String item, String by) {}\n",
+    "role" : "setup"
+  }, {
+    "id" : "af27f176-3f67-4234-9c91-9da7d756ad31",
+    "kind" : "markdown",
+    "title" : "Seed shared data",
+    "enabled" : true,
+    "source" : "## 1. Put objects in a space\nA **space** contains typed objects under a write lease. These products stay visible for ten minutes. The block avoids inserting them again when you rerun the notebook.\n\nSelect **shop → Spaces → catalogue** on the left to browse them. The right-hand type selector chooses which objects to show."
+  }, {
+    "id" : "e45a8bd5-2485-4829-bdae-39b8d0c1c1fc",
+    "kind" : "code",
+    "title" : "Create a catalogue",
+    "enabled" : true,
+    "source" : "import shop.Product\ndef catalogue = group('shop').space('catalogue')\nif (catalogue.readAll(Template.of(Product), 1).empty) {\n    [new Product('kite', 'Pocket kite', 12, 19.5d),\n     new Product('compass', 'Trail compass', 8, 34.0d),\n     new Product('mug', 'Camp mug', 24, 12.0d)].each { product ->\n        catalogue.write(product, ai.badmonkey.agentspaces.api.space.Lease.of(Duration.ofMinutes(10)))\n    }\n}\nprintln 'Catalogue ready. Browse catalogue → shop.Product on the right.'\n",
+    "role" : "action"
+  }, {
+    "id" : "534fa8d5-36ac-4083-8997-476f6ac030b6",
+    "kind" : "markdown",
+    "title" : "Start a worker",
+    "enabled" : true,
+    "source" : "## 2. Keep a worker running\nThis worker takes orders and writes shipments. Its block stays **active** after evaluation returns. Use **Stop block** to stop it, or edit and rerun the cell to replace it.\n\n**Run notebook** includes enabled worker cells. Opening the notebook never starts them."
+  }, {
+    "id" : "6c086884-66a5-41db-9504-07132fe19dc3",
+    "kind" : "code",
+    "title" : "Fulfiller (start explicitly)",
+    "enabled" : true,
+    "source" : "import shop.Order\nimport shop.Shipment\nbind agent('fulfiller', description: 'Ships orders from this notebook') {\n    take(Order, space: 'orders', lease: '30s', returns: Shipment) { Order order ->\n        println \"Shipping ${order.orderId()}\"\n        new Shipment(order.orderId(), order.item(), 'groovy-console')\n    }\n}\n",
+    "role" : "worker"
+  }, {
+    "id" : "51328d1b-a5e9-4026-9ba0-8802defac91a",
+    "kind" : "markdown",
+    "title" : "Send work",
+    "enabled" : true,
+    "source" : "## 3. Send an order and inspect the reply\nThe next block writes one order, then waits up to five seconds for a shipment. Orders can disappear quickly because a worker takes them. **Shipments** stay in the orders space.\n\nTo see a reply on the right, select **orders**, then **shop.Shipment**. The **Events** tab shows observed writes and completions. Execution output appears below the editors."
+  }, {
+    "id" : "91b23674-308a-48c4-b18b-953dd08b6b5b",
+    "kind" : "code",
+    "title" : "Send one order",
+    "enabled" : true,
+    "source" : "import shop.Order\nimport shop.Shipment\ngroup('shop').space('orders').write(new Order(UUID.randomUUID().toString(), 'kite'), ai.badmonkey.agentspaces.api.space.Lease.of(Duration.ofSeconds(60)))\nprintln group('shop').space('orders').read(Template.of(Shipment), Duration.ofSeconds(5))\n",
+    "role" : "action"
+  }, {
+    "id" : "c9cd0d8e-6b5f-43dc-983d-4b6b230ac5d9",
+    "kind" : "code",
+    "title" : "Read shipments",
+    "enabled" : true,
+    "source" : "import shop.Shipment\ngroup('shop').space('orders').readAll(Template.of(Shipment), 200)\n",
+    "role" : "action"
+  }, {
+    "id" : "514f27d1-e1fa-49e6-83b3-8b94db8bd1c1",
+    "kind" : "markdown",
+    "title" : "Keep exploring",
+    "enabled" : true,
+    "source" : "## Next steps\n- Insert a **Code** or **Markdown** cell using the + buttons between cells.\n- **Shift+Enter** runs a code cell and selects the next one.\n- Open **New notebook** for another peer, or **Simple Groovy** for one large script editor.\n- Select a product and right-click **New object from these values** to draft another. The form creates a new object; it does not change the original.\n- Save your notebook. **Reset Context** is required after changing a record definition.\n- To connect a second peer, use the current notebook bind address as a seed in its YAML. The checked-in worker and producer examples already share matching addresses."
+  } ],
+  "layout" : {
+    "mode" : "stack",
+    "explorerVisible" : true,
+    "workbenchVisible" : true,
+    "browser" : {
+      "group" : "shop",
+      "space" : "catalogue",
+      "type" : "shop.Product"
+    },
+    "spaceTypes" : {
+      "catalogue" : "shop.Product",
+      "orders" : "shop.Shipment"
+    }
+  }
+}

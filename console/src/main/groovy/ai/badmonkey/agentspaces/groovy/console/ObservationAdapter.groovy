@@ -1,0 +1,97 @@
+/*
+ * Copyright 2026 Bad Monkey, Inc.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may obtain a copy at https://www.apache.org/licenses/LICENSE-2.0
+ */
+package ai.badmonkey.agentspaces.groovy.console
+
+
+import ai.badmonkey.agentspaces.runtime.FleetRuntime
+import ai.badmonkey.agentspaces.console.ConsoleView
+import ai.badmonkey.agentspaces.console.TrafficPanel
+import ai.badmonkey.agentspaces.console.ContentPanel
+import ai.badmonkey.agentspaces.api.space.*
+import java.time.*
+import java.util.concurrent.*
+
+/** Bounded local observations; these reads never perform an application write. */
+class ObservationAdapter implements AutoCloseable {
+    final FleetRuntime runtime
+    final Map<String, ConsoleView> views = [:]
+    private final Map<String, Subscription> subscriptions = [:]
+    private final ArrayDeque<Map> history = new ArrayDeque<>()
+    long dropped = 0
+    long sequence = 0
+    private boolean closed
+    final int capacity
+    ObservationAdapter(FleetRuntime runtime, int capacity = 5000) {
+        this.runtime = runtime
+        this.capacity = capacity
+        runtime.spaces().groupNames().each { String name ->
+            def g = runtime.context(name).group()
+            views[name] = ConsoleView.builder().members({ g.runtime().membership().allMembers() })
+                    .discovery(g.discovery()).eventCapacity(5000).build()
+        }
+    }
+    Map snapshot() {
+        [peer:runtime.identity().peerId().value(), observedAt:Instant.now().toString(),
+         groups:views.collect { name,view ->
+             def g = runtime.context(name).group()
+             [name:name, members:view.members().take(1000), ads:view.ads().take(1000), spaces:g.spaceNames().toList().sort()]
+         }]
+    }
+    Object traffic() { TrafficPanel.of(runtime.node()).data() }
+    Object content() {
+        ContentPanel.of(runtime.node(), { runtime.spaces().groupNames().collect { runtime.context(it).content().orElse(null) }.findAll { it != null } }).data()
+    }
+    Map read(String group, String space, Class type, int limit = 200) {
+        if (limit < 1 || limit > 200) throw new IllegalArgumentException('browser.limit: 1..200 required')
+        def handle = runtime.context(group).group().space(space)
+        def template = Template.of(type)
+        List rows
+        String metadata = 'available'
+        try {
+            rows = handle.readAllEntries(template, limit).collect { entry ->
+                [id:entry.entryId().toString(), issuer:entry.issuer().toString(), type:entry.type(),
+                 value:entry.value(), tags:entry.tags(), lease:entry.lease()?.toString(), issued:entry.issued()?.toString()]
+            }
+        } catch (UnsupportedOperationException ignored) {
+            metadata = 'unsupported by this Space implementation'
+            rows = handle.readAllIssued(template, limit).collect { entry -> [issuer:entry.issuer().toString(), value:entry.entry()] }
+        }
+        Object undecodable
+        try { undecodable = handle.undecodableEntries(template, limit).size() }
+        catch (UnsupportedOperationException ignored) { undecodable = 'unsupported' }
+        [group:group, space:space, type:type.name, observedAt:Instant.now().toString(), metadata:metadata,
+         visibility:'Local, live, unclaimed, decodable entries; no global completeness guarantee', undecodable:undecodable, entries:rows]
+    }
+    synchronized void watch(String group, String space, Class type) {
+        if (closed) throw new IllegalStateException('Observation closed')
+        String key = "$group/$space/${type.name}"
+        if (subscriptions.containsKey(key)) return
+        if (subscriptions.size() >= 200) throw new IllegalStateException('Maximum 200 watched type/space combinations')
+        def handle = runtime.context(group).group().space(space)
+        subscriptions[key] = handle.notify(Template.of(type), { event ->
+            record([kind:event.kind().name(), group:group, space:space, type:type.name,
+                    entryId:event.entryId().toString(), issuer:event.issuer().toString(), actor:event.actor().toString()])
+        } as SpaceListener, Lease.of(Duration.ofMinutes(2)))
+    }
+    synchronized void renew() {
+        subscriptions.values().each { it.renew(Duration.ofMinutes(2)) }
+    }
+    synchronized Map record(Map event) {
+        if (closed) return [:]
+        Map row = new LinkedHashMap(event)
+        row.sequence = ++sequence
+        row.observedAt = Instant.now().toString()
+        if (history.size() >= capacity) { history.removeFirst(); dropped++ }
+        history.addLast(Collections.unmodifiableMap(row))
+        row
+    }
+    synchronized Map events() { [dropped:dropped, events:new ArrayList(history)] }
+    @Override synchronized void close() {
+        closed = true
+        subscriptions.values().each { it.close() }; subscriptions.clear()
+        views.values().each { it.close() }; views.clear()
+    }
+}

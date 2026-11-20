@@ -1,0 +1,15 @@
+/* Copyright 2026 Bad Monkey, Inc. Licensed under the Apache License, Version 2.0. */
+package ai.badmonkey.agentspaces.groovy.console
+
+class RecipeBook {
+    static final List<String> CATEGORIES=['AgentSpaces Features','Data Recipes','Groovy Recipes','Connect','Charts'].asImmutable()
+    static final List<Map> ENTRIES=(WorkflowRecipes.ENTRIES.collect{it+[category:CATEGORIES[0]]}+FeatureRecipes.ENTRIES.collect{it+[category:CATEGORIES[0]]}+DataRecipes.ENTRIES.collect{it+[category:CATEGORIES[1]]}+GroovyRecipes.ENTRIES.collect{it+[category:CATEGORIES[2]]}+ConnectRecipes.ENTRIES.collect{it+[category:CATEGORIES[3]]}+ChartRecipes.ENTRIES.collect{it+[category:CATEGORIES[4]]}).collect{Collections.unmodifiableMap(it)}.asImmutable()
+    static List<Map> build(String id,String group,String input,String output){
+        if(id.startsWith('connect-'))return ConnectRecipes.build(id,group,input)
+        if(id.startsWith('chart-'))return ChartRecipes.build(id,group,input)
+        if(id.startsWith('data-'))return DataRecipes.build(id,group,input,output)
+        if(id.startsWith('groovy-'))return GroovyRecipes.build(id)
+        if(id.startsWith('feature-'))return FeatureRecipes.build(id,group,input)
+        WorkflowRecipes.build(id,group,input)
+    }
+}

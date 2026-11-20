@@ -1,0 +1,12 @@
+#!/bin/sh
+# Copyright 2026 Bad Monkey, Inc. Apache-2.0.
+set -eu
+console_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+project_dir=$(dirname -- "$console_dir")
+classpath_file="$console_dir/target/runtime-classpath.txt"
+if [ ! -f "$classpath_file" ]; then
+  echo 'Build first: mvn -B -ntp package -DskipTests (from agentspaces-groovy)' >&2
+  exit 1
+fi
+runtime_classpath=$(cat "$classpath_file")
+exec java -cp "$console_dir/target/classes:$project_dir/groovy/target/classes:$runtime_classpath" ai.badmonkey.agentspaces.groovy.console.FleetConsoleLauncher "$@"

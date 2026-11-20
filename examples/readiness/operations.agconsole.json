@@ -1,0 +1,89 @@
+{
+  "id": "11eddbfd-adaf-475d-b630-34d3ef4a8577",
+  "title": "Readiness \u00b7 operations",
+  "session": {
+    "defaultGroup": "readiness",
+    "configRef": "operations.yaml"
+  },
+  "layout": {
+    "browser": {
+      "group": "readiness",
+      "space": "shipments",
+      "type": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment"
+    },
+    "mode": "stack",
+    "spaceTypes": {
+      "shipments": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
+      "assets": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
+      "data-requests": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$AssetResult",
+      "models": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$PredictionResult"
+    }
+  },
+  "blocks": [
+    {
+      "id": "113ba2a0-aad9-4ac7-b7f1-dfe95b91dd5a",
+      "kind": "markdown",
+      "title": "Three notebooks, one readiness fleet",
+      "source": "# Logistics readiness: operations\nOpen the Readiness notebooks suite from the top menu. Run this notebook first, Data second, and Tribuo third. Each tab has its own peer, matching founding, and shared wire records. Nothing starts merely by opening them.\n\nThis notebook writes 32 **synthetic** shipments and publishes a beacon. Data exposes a signed AssetCard; Tribuo exposes a signed ModelCard with a typed classify protocol. These are advertisements by their serving peers, not new peer identities. Optional client cells are disabled for Run notebook until providers are ready; run them individually afterward.\n\nFor other machines, replace loopback seed/bind/HTTP addresses with reachable addresses. This example uses explicit dev-local TCP and is not an operational readiness model.",
+      "role": "action",
+      "enabled": true
+    },
+    {
+      "id": "2c154ccd-491c-4082-887d-b3f1f5bc6f9b",
+      "kind": "code",
+      "title": "Register shared wire records",
+      "enabled": true,
+      "role": "setup",
+      "source": "import ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\n[Shipment, AssetQuery, AssetResult, PredictionRequest, PredictionResult].each { console.register(it) }\n"
+    },
+    {
+      "id": "4bb579a1-7540-4bcd-8514-634f6ef0e93d",
+      "kind": "code",
+      "title": "Seed shipment facts",
+      "source": "import ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\nimport ai.badmonkey.agentspaces.api.space.Template\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\ndef lane=group('readiness').space('shipments')\nif(lane.readAll(Template.of(Shipment),1).empty) ReadinessExamples.sample().each{lane.write(it,Lease.of(Duration.ofHours(1)))}\nprintln lane.readAll(Template.of(Shipment),200)\n",
+      "role": "action",
+      "enabled": true
+    },
+    {
+      "id": "2b319460-97af-437e-aba6-3f2955d1582b",
+      "kind": "code",
+      "title": "Publish a join beacon",
+      "source": "import ai.badmonkey.agentspaces.beacon.BeaconDocumentSource\nimport ai.badmonkey.agentspaces.beacon.BeaconServer\ndef beacon=console.manage(new BeaconServer(BeaconDocumentSource.of(fleet.node(),fleet.identity()),50d,null))\nbeacon.start(new java.net.InetSocketAddress('127.0.0.1',0))\nprintln 'Readiness beacon: '+beacon.url()\nbeacon.url()\n",
+      "role": "worker",
+      "enabled": true
+    },
+    {
+      "id": "88c53596-4f5f-412c-8949-172c0a7d691d",
+      "kind": "code",
+      "title": "Discover available data and models",
+      "source": "import ai.badmonkey.agentspaces.api.ad.AssetCard\nimport ai.badmonkey.agentspaces.api.ad.ModelCard\nprintln group('readiness').discovery().find(AssetCard){it.asset()=='logistics-readiness'}\nprintln group('readiness').discovery().find(ModelCard){it.name()=='readiness-cart'}\n",
+      "role": "action",
+      "enabled": true
+    },
+    {
+      "id": "d238b6e8-89d5-43f4-882a-e7fb067551a4",
+      "kind": "markdown",
+      "title": "Use the providers",
+      "source": "Run these client cells after Data and Tribuo are running. They discover the card, check the protocol advertised by the provider, and use a fresh correlation id. A timeout does not cancel remote work. Card refresh stops with its publishing worker; cached cards expire after at most 60 seconds.",
+      "role": "action",
+      "enabled": true
+    },
+    {
+      "id": "17226914-035b-4ecd-9874-ad27aae8e9e6",
+      "kind": "code",
+      "title": "Query the advertised asset",
+      "source": "import ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\nimport ai.badmonkey.agentspaces.api.space.Template\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\nimport ai.badmonkey.agentspaces.api.ad.AssetCard\nimport com.fasterxml.jackson.databind.ObjectMapper\ndef card=group('readiness').discovery().find(AssetCard){it.asset()=='logistics-readiness'}.find()\nassert card && card.access().requestType==AssetQuery.name : 'Run Data first'\nassert card.shape()=='readiness.row.v1'\ndef lane=group('readiness').space(card.access().space)\ndef id=UUID.randomUUID().toString()\nlane.write(new AssetQuery(id,card.asset()),Lease.of(Duration.ofSeconds(30)))\ndef reply=lane.read(AssetResult,timeout:'10s',where:[requestId:id]).orElseThrow()\nprintln new ObjectMapper().readValue(reply.rowsJson(),List).take(5)\n",
+      "role": "action",
+      "enabled": false
+    },
+    {
+      "id": "cb36bd9e-c86d-45a1-a479-35ef3eb62dd6",
+      "kind": "code",
+      "title": "Call the advertised readiness classifier",
+      "source": "import ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\nimport ai.badmonkey.agentspaces.api.space.Template\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\nimport ai.badmonkey.agentspaces.api.ad.ModelCard\ndef card=group('readiness').discovery().find(ModelCard){it.name()=='readiness-cart'}.find()\nassert card && card.limits().requestType==PredictionRequest.name : 'Run Tribuo first'\ndef lane=group('readiness').space(card.limits().space)\ndef id=UUID.randomUUID().toString()\nlane.write(new PredictionRequest(id,card.name(),0.85d,850d,6d),Lease.of(Duration.ofSeconds(30)))\ndef result=lane.read(PredictionResult,timeout:'10s',where:[requestId:id]).orElseThrow()\nassert result.model()==card.name() && result.version()==card.version()\nassert result.late() in [0,1]\nprintln result\nresult\n",
+      "role": "action",
+      "enabled": false
+    }
+  ],
+  "formatVersion": 1
+}

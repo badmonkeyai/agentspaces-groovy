@@ -114,6 +114,7 @@
   <modules>
     <module>groovy</module>
     <module>groovy-concurrent</module>
+    <module>console</module>
   </modules>
 
   <dependencyManagement>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-groovy-parent</artifactId><version>0.7.0-SNAPSHOT</version></parent>
+  <artifactId>agentspaces-groovy-console</artifactId>
+  <name>AgentSpaces Groovy :: Console</name>
+  <description>A local multi-block Groovy workspace with AgentSpaces exploration and messaging.</description>
+  <dependencies>
+    <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-groovy</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-console</artifactId></dependency>
+    <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-bootstrap</artifactId><version>${agentspaces.version}</version></dependency>
+    <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-beacon</artifactId><version>${agentspaces.version}</version></dependency>
+    <dependency><groupId>org.apache.groovy</groupId><artifactId>groovy-console</artifactId></dependency>
+    <dependency><groupId>org.tribuo</groupId><artifactId>tribuo-classification-tree</artifactId><version>4.3.2</version></dependency>
+    <dependency><groupId>org.duckdb</groupId><artifactId>duckdb_jdbc</artifactId><version>1.2.0</version></dependency>
+    <dependency><groupId>io.github.kayr</groupId><artifactId>fuzzy-csv</artifactId><version>1.9.1-groovy4</version><exclusions><exclusion><groupId>org.apache.groovy</groupId><artifactId>*</artifactId></exclusion><exclusion><groupId>org.codehaus.groovy</groupId><artifactId>*</artifactId></exclusion></exclusions></dependency>
+    <dependency><groupId>org.apache.groovy</groupId><artifactId>groovy-sql</artifactId></dependency>
+    <dependency><groupId>org.apache.groovy</groupId><artifactId>groovy-json</artifactId></dependency>
+    <dependency><groupId>org.apache.groovy</groupId><artifactId>groovy-ginq</artifactId></dependency>
+    <dependency><groupId>org.knowm.xchart</groupId><artifactId>xchart</artifactId><version>4.0.4</version></dependency>
+    <dependency><groupId>com.formdev</groupId><artifactId>flatlaf</artifactId><version>3.7.2</version></dependency>
+    <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
+    <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>org.assertj</groupId><artifactId>assertj-core</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>ch.qos.logback</groupId><artifactId>logback-classic</artifactId></dependency>
+  </dependencies>
+  <build><resources><resource><directory>src/main/resources</directory></resource><resource><directory>../examples/readiness</directory><targetPath>readiness</targetPath><includes><include>*.agconsole.json</include><include>*.yaml</include></includes></resource></resources><plugins>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-enforcer-plugin</artifactId><executions><execution><id>exclude-gpl-ml</id><goals><goal>enforce</goal></goals><configuration><rules><bannedDependencies><excludes><exclude>com.github.haifengl:*</exclude></excludes><searchTransitive>true</searchTransitive><message>SMILE is excluded. Use the approved Apache-2.0 Tribuo ML runtime.</message></bannedDependencies></rules></configuration></execution></executions></plugin>
+    <plugin><groupId>org.codehaus.gmavenplus</groupId><artifactId>gmavenplus-plugin</artifactId></plugin>
+    <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId><version>3.8.1</version><executions><execution><id>launch-classpath</id><phase>package</phase><goals><goal>build-classpath</goal></goals><configuration><includeScope>runtime</includeScope><outputFile>${project.build.directory}/runtime-classpath.txt</outputFile></configuration></execution></executions></plugin>
+  </plugins></build>
+
+</project>

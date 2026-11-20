@@ -1,0 +1,15 @@
+# Local development example: unencrypted loopback TCP. Use your normal secure profile for real fleets.
+agentspaces:
+  bind: 127.0.0.1:7752
+  tick-millis: 200
+  security:
+    profile: dev-local
+  groups:
+    - name: shop
+      founding: groovy-console-orders-v1
+      seeds: ['127.0.0.1:7751']
+      spaces:
+        - name: orders
+          settle-window-millis: 150
+        - name: catalogue
+          settle-window-millis: 150

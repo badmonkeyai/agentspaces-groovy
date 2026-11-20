@@ -1,0 +1,23 @@
+name: Logistics readiness notebooks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  three-peer-ml:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Execute real data and Tribuo services across three notebook peers
+        run: mvn -B -ntp -pl console -am verify -Dtest=ReadinessSuiteTest -Dsurefire.failIfNoSpecifiedTests=false
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: readiness-demo-validation
+          path: console/target/readiness-validation.json
+          if-no-files-found: error

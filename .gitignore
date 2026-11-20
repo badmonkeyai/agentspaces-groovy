@@ -53,3 +53,11 @@ peer.keys/
 .env
 .env.local
 
+
+# Local console recovery files
+*.agconsole.json.recovery
+*.agconsole.json.bak
+
+# Python packaging helpers
+__pycache__/
+*.pyc

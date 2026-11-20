@@ -1,0 +1,63 @@
+{
+  "formatVersion" : 1,
+  "id" : "4d365e0b-45bc-43d0-b429-56c3133b4868",
+  "title" : "Shared shop: producer",
+  "session" : {
+    "configRef" : "producer.yaml",
+    "defaultGroup" : "shop"
+  },
+  "blocks" : [ {
+    "id" : "2489ffc8-948d-4cc5-b33b-a9ee2709e8a2",
+    "kind" : "markdown",
+    "title" : "Welcome",
+    "enabled" : true,
+    "source" : "# Join the shared shop\nRun the **worker** notebook first, then click **▶ Run notebook** here. This tab joins it as a second peer and sends one order.\n\nThe catalogue on the right replicates from the worker. Select **catalogue → shop.Product** to browse products, or **orders → shop.Shipment** to see replies. Right-click a space to add an object using a form."
+  }, {
+    "id" : "f713108a-6d31-408a-bf84-2cf1b80e1981",
+    "kind" : "code",
+    "title" : "Types",
+    "enabled" : true,
+    "source" : "package shop\nrecord Product(String sku, String name, int stock, double price) {}\nrecord Order(String orderId, String item) {}\nrecord Shipment(String orderId, String item, String by) {}\n",
+    "role" : "setup"
+  }, {
+    "id" : "b23b5ffd-bce9-41c3-9610-5ff6929b4ab9",
+    "kind" : "markdown",
+    "title" : "Send work",
+    "enabled" : true,
+    "source" : "## 3. Send an order and inspect the reply\nThe next block writes one order, then waits up to five seconds for a shipment. Orders can disappear quickly because a worker takes them. **Shipments** stay in the orders space.\n\nTo see a reply on the right, select **orders**, then **shop.Shipment**. The **Events** tab shows observed writes and completions. Execution output appears below the editors."
+  }, {
+    "id" : "a3ff0933-c32e-4d0d-8256-db3e5b6643e2",
+    "kind" : "code",
+    "title" : "Send one order",
+    "enabled" : true,
+    "source" : "import shop.Order\nimport shop.Shipment\ngroup('shop').space('orders').write(new Order(UUID.randomUUID().toString(), 'kite'), ai.badmonkey.agentspaces.api.space.Lease.of(Duration.ofSeconds(60)))\nprintln group('shop').space('orders').read(Template.of(Shipment), Duration.ofSeconds(5))\n",
+    "role" : "action"
+  }, {
+    "id" : "c4bbd7e4-a2fc-40b5-9273-db2965b430a8",
+    "kind" : "code",
+    "title" : "Read shipments",
+    "enabled" : true,
+    "source" : "import shop.Shipment\ngroup('shop').space('orders').readAll(Template.of(Shipment), 200)\n",
+    "role" : "action"
+  }, {
+    "id" : "d799f748-c35c-445b-8bba-de50f12bed27",
+    "kind" : "markdown",
+    "title" : "Keep exploring",
+    "enabled" : true,
+    "source" : "## Next steps\n- Insert a **Code** or **Markdown** cell using the + buttons between cells.\n- **Shift+Enter** runs a code cell and selects the next one.\n- Open **New notebook** for another peer, or **Simple Groovy** for one large script editor.\n- Select a product and right-click **New object from these values** to draft another. The form creates a new object; it does not change the original.\n- Save your notebook. **Reset Context** is required after changing a record definition.\n- To connect a second peer, use the current notebook bind address as a seed in its YAML. The checked-in worker and producer examples already share matching addresses."
+  } ],
+  "layout" : {
+    "mode" : "stack",
+    "explorerVisible" : true,
+    "workbenchVisible" : true,
+    "browser" : {
+      "group" : "shop",
+      "space" : "catalogue",
+      "type" : "shop.Product"
+    },
+    "spaceTypes" : {
+      "catalogue" : "shop.Product",
+      "orders" : "shop.Shipment"
+    }
+  }
+}

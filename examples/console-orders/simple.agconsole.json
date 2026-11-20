@@ -1,0 +1,22 @@
+{
+  "formatVersion" : 1,
+  "id" : "88c91e7c-3240-4c10-88c2-227aff02a2f6",
+  "title" : "Simple Groovy",
+  "session" : {
+    "configRef" : "",
+    "defaultGroup" : ""
+  },
+  "blocks" : [ {
+    "id" : "39266273-15b5-403b-895e-c082873a38ea",
+    "kind" : "code",
+    "title" : "Groovy script",
+    "enabled" : true,
+    "source" : "// Write Groovy here, then click Run notebook.\nprintln 'Hello from Groovy'\n",
+    "role" : "action"
+  } ],
+  "layout" : {
+    "mode" : "simple",
+    "explorerVisible" : true,
+    "workbenchVisible" : true
+  }
+}

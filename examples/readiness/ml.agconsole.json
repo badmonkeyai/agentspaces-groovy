@@ -1,6 +1,6 @@
 {
   "id": "79e5362c-f012-4efa-a57f-620fd18d4252",
-  "title": "Readiness \u00b7 ml",
+  "title": "Readiness · ml",
   "session": {
     "defaultGroup": "readiness",
     "configRef": "ml.yaml"
@@ -8,15 +8,28 @@
   "layout": {
     "browser": {
       "group": "readiness",
-      "space": "models",
-      "type": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$PredictionResult"
+      "space": "model-evaluation",
+      "type": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$EvaluationResult"
     },
     "mode": "stack",
     "spaceTypes": {
       "shipments": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
       "assets": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
       "data-requests": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$AssetResult",
-      "models": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$PredictionResult"
+      "models": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$PredictionResult",
+      "model-evaluation": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$EvaluationResult"
+    },
+    "serve": {
+      "waitFor": [
+        {
+          "space": "assets",
+          "type": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
+          "minCount": 32
+        },
+        {
+          "asset": "logistics-readiness"
+        }
+      ]
     }
   },
   "blocks": [
@@ -24,23 +37,23 @@
       "id": "f82b527b-0ef4-4010-a2b5-65063ac65825",
       "kind": "markdown",
       "title": "Contained Tribuo model provider",
-      "source": "# Logistics readiness: Tribuo model\nTribuo 4.3.2 uses Apache-2.0 licensing and is included in the default console. No optional ML profile is required.\n\nRun Operations then Data. This notebook discovers the AssetCard and queries its dataset, uses a fixed row-id holdout split, trains an actual Tribuo CART classification tree, reports measured holdout accuracy, and advertises a ModelCard backed by a typed classify worker. Labels and observations are synthetic: this is a demonstration, not validated operational readiness advice.\n\nThe contract is PredictionRequest/PredictionResult on the card's models space, not a chat/LLM ModelRequest endpoint. Features are utilization, distanceKm/1000, slackHours/48. An error response has class -1. The model and records remain in memory; no model deserialization or pickle loading occurs.",
+      "source": "# Logistics readiness: Tribuo model\nTribuo 4.3.2 uses Apache-2.0 licensing and is included in the default console. No optional ML profile is required.\n\nRun Operations then Data. This notebook discovers the AssetCard and queries its dataset, uses a fixed row-id holdout split, trains an actual Tribuo CART classification tree, reports measured holdout accuracy, and advertises a ModelCard backed by a typed classify worker. Labels and observations are synthetic: this is a demonstration, not validated operational readiness advice.\n\nThe contract is PredictionRequest/PredictionResult on the card's models space, not a chat/LLM ModelRequest endpoint. Features are utilization, distanceKm/1000, slackHours/48. An error response has class -1. The model and records remain in memory; no model deserialization or pickle loading occurs.\n\nCell 3 checks whether Data’s AssetCard and 32 snapshot records are available. If discovery, replication, or the reply is still pending, it returns **not ready** with a rerun instruction. Run Data through **Publish data snapshot and AssetCard**, keep its worker active, and rerun cell 3 until **ready**. Then run the remaining ML cells (or Run Notebook again). Training, serving, and charting skip safely until their inputs exist. Pending requests are reused for 30 seconds across retries.\n\nRun **Imports and shared wire types** before individual action cells. Imports carry across this notebook until Reset Context; opening a notebook executes nothing. Use the **Objects** tab beside Result to expand returned maps, lists, and record fields.\n\nAfter training, **Space Details → Spaces** opens `readiness / model-evaluation / EvaluationResult`: eight leased holdout predictions with actual labels, predicted labels, correctness and input features. Reports stay for ten minutes; rerun training to renew them. `models` is a request/reply lane and can be empty until a client calls it. `assets` contains the Data peer’s replicated Shipment records. Choose its Shipment type when browsing.\n\nThis tiny synthetic dataset follows a simple deterministic label rule. A perfect score on eight rows is possible and does not establish generalization. Compare the training-derived majority baseline and inspect both class supports, precision, recall, and individual predictions. The final chart shows confusion counts, not a single accuracy bar.",
       "role": "action",
       "enabled": true
     },
     {
       "id": "ebb22edb-1c2b-48a7-b47c-a1b8a7a9ae7f",
       "kind": "code",
-      "title": "Register shared wire records",
+      "title": "Imports and shared wire types",
       "enabled": true,
       "role": "setup",
-      "source": "import ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\n[Shipment, AssetQuery, AssetResult, PredictionRequest, PredictionResult].each { console.register(it) }\n"
+      "source": "// Run this setup cell first. Its imports apply to later cells in this notebook.\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.ad.AssetCard\nimport ai.badmonkey.agentspaces.api.space.Lease\nimport ai.badmonkey.agentspaces.api.space.Template\nimport ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.NotebookCharts\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\n\nimport com.fasterxml.jackson.databind.ObjectMapper\nimport org.tribuo.Example\nimport org.tribuo.MutableDataset\nimport org.tribuo.classification.Label\nimport org.tribuo.classification.LabelFactory\nimport org.tribuo.classification.dtree.CARTClassificationTrainer\nimport org.tribuo.classification.dtree.impurity.GiniIndex\nimport org.tribuo.impl.ArrayExample\nimport org.tribuo.provenance.SimpleDataSourceProvenance\n\n// All three peers use the same typed wire records.\ndef wireTypes = [Shipment, AssetQuery, AssetResult, PredictionRequest, PredictionResult, EvaluationResult]\nwireTypes.each { console.register(it) }\n\n[registeredTypes: wireTypes.collect { it.simpleName }]\n"
     },
     {
       "id": "0d88e3a9-f8f0-427a-90e8-3eb2ed2150c8",
       "kind": "code",
       "title": "Discover and query the data asset",
-      "source": "import ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\nimport ai.badmonkey.agentspaces.api.space.Template\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\nimport ai.badmonkey.agentspaces.api.ad.AssetCard\nimport com.fasterxml.jackson.databind.ObjectMapper\ndef card=group('readiness').discovery().find(AssetCard){it.asset()==ReadinessExamples.ASSET}.find()\nassert card && card.access().requestType==AssetQuery.name : 'Run Data first and wait for discovery'\ndef id=UUID.randomUUID().toString()\nassert card.shape()=='readiness.row.v1'\ndef lane=group('readiness').space(card.access().space)\nlane.write(new AssetQuery(id,card.asset()),Lease.of(Duration.ofSeconds(30)))\ndef reply=lane.read(AssetResult,timeout:'10s',where:[requestId:id]).orElseThrow()\ntrainingRows=new ObjectMapper().readValue(reply.rowsJson(),List).sort{it.shipment_id}\nassert trainingRows.size()==32 && trainingRows*.shipment_id.toSet().size()==32\nassert trainingRows.every { row -> row.late in [0,1] && ReadinessExamples.features(row).every { Double.isFinite(it) } && row.utilization>=0 && row.utilization<=1 && row.distance_km>=0 && row.slack_hours>=0 } : 'Asset rows violate readiness.row.v1'\nprintln 'Dataset rows: '+trainingRows.size()\n",
+      "source": "// A cold or still-assembling fleet is normal. Rerun this cell when Data is ready.\n// Clear dependent state so subsequent cells cannot use an older training snapshot.\ntrainingRows = null\nreadinessModel = null\nreadinessMetrics = null\nreadinessEvaluation = null\n\ndef g = group('readiness')\ndef card = g.discovery().find(AssetCard) { it.asset() == ReadinessExamples.ASSET }.find()\nif (!card) {\n    return [status: 'not ready', next: 'Run Data through Publish data snapshot and AssetCard, then rerun this cell.']\n}\nassert card.access().requestType == AssetQuery.name : 'Incompatible data query protocol'\nassert card.shape() == 'readiness.row.v1'\n\n// Confirm the upstream snapshot has replicated before requesting its dataset.\ndef available = g.space('assets').all(Shipment, limit: 200)\nif (available.size() != 32) {\n    return [status: 'not ready', availableRows: available.size(), expectedRows: 32,\n            next: 'Waiting for the Data snapshot in assets. Rerun this cell shortly.']\n}\n\n// Reuse a live request on retries instead of sending a new task for every click.\nlong now = System.currentTimeMillis()\nif (!binding.hasVariable('readinessAssetRequest') ||\n    readinessAssetRequest.asset != card.asset() || readinessAssetRequest.expires <= now) {\n    readinessAssetRequest = [requestId: UUID.randomUUID().toString(), asset: card.asset(), expires: now + 30000]\n    g.space(card.access().space).write(\n        new AssetQuery(readinessAssetRequest.requestId, card.asset()), Lease.of(Duration.ofSeconds(30)),\n        [(card.access().requestTag): card.access().requestTagValue]\n    )\n}\ndef requestId = readinessAssetRequest.requestId\ndef reply = g.space(card.access().space)\n    .read(AssetResult, timeout: '1s', where: [requestId: requestId])\nif (reply.empty) {\n    return [status: 'not ready', requestId: requestId,\n            next: 'Data has not replied yet. Keep its worker active and rerun this cell shortly.']\n}\ntrainingRows = new ObjectMapper().readValue(reply.get().rowsJson(), List).sort { it.shipment_id }\n\n// Validate identity, labels, ranges and finite normalized features before training.\nassert trainingRows.size() == 32 && trainingRows*.shipment_id.toSet().size() == 32\nassert trainingRows.every { row ->\n    row.late in [0, 1] &&\n        ReadinessExamples.features(row).every { Double.isFinite(it) } &&\n        row.utilization >= 0 && row.utilization <= 1 &&\n        row.distance_km >= 0 && row.slack_hours >= 0\n} : 'Asset rows violate readiness.row.v1'\n\n[status: 'ready', requestId: requestId, asset: card.asset(),\n rowCount: trainingRows.size(), preview: trainingRows.take(5)]\n",
       "role": "action",
       "enabled": true
     },
@@ -48,7 +61,15 @@
       "id": "3d6fecea-fe49-4912-aefa-38654fbdb913",
       "kind": "code",
       "title": "Train Tribuo and evaluate a held-out split",
-      "source": "import ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\nimport ai.badmonkey.agentspaces.api.space.Template\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\nimport org.tribuo.MutableDataset\nimport org.tribuo.classification.Label\nimport org.tribuo.classification.LabelFactory\nimport org.tribuo.impl.ArrayExample\nimport org.tribuo.provenance.SimpleDataSourceProvenance\nimport org.tribuo.classification.dtree.CARTClassificationTrainer\n\ndef train=trainingRows.findAll{(it.shipment_id.substring(1) as int)%4!=0}\ndef test=trainingRows.findAll{(it.shipment_id.substring(1) as int)%4==0}\nassert train.size()==24 && test.size()==8\nreadinessFeatureNames=['utilization','distanceKmScaled','slackHoursScaled'] as String[]\ndef factory=new LabelFactory()\ndef dataset=new MutableDataset(new SimpleDataSourceProvenance('Synthetic logistics readiness training split',factory),factory)\ntrain.each{row -> dataset.add(new ArrayExample(new Label(row.late==1?'AT_RISK':'READY'),readinessFeatureNames,ReadinessExamples.features(row))) }\n// Maximum depth 4, minimum child weight 1, fixed seed 42.\nreadinessModel=new CARTClassificationTrainer(4,1.0f,0.0f,1.0f,false,new org.tribuo.classification.dtree.impurity.GiniIndex(),42L).train(dataset)\ndef correct=test.count{row ->\n    def example=new ArrayExample(LabelFactory.UNKNOWN_LABEL,readinessFeatureNames,ReadinessExamples.features(row))\n    readinessModel.predict((org.tribuo.Example) example).output.label==(row.late==1?'AT_RISK':'READY')\n}\nreadinessMetrics=[trainingRows:train.size(),holdoutRows:test.size(),holdoutAccuracy:correct/(double)test.size(),split:'shipment numeric id modulo 4',algorithm:'Tribuo CART',maxDepth:4,seed:42]\nprintln readinessMetrics\n",
+      "source": "// Skip safely until the upstream cell has produced its result.\nif (!binding.hasVariable('trainingRows') || !trainingRows) {\n    return [status: 'not ready', next: 'Rerun Discover and query the data asset until ready, then rerun this cell.']\n}\n\n// Use a reproducible row-ID split: 24 training rows and eight held-out rows.\ndef train = trainingRows.findAll { (it.shipment_id.substring(1) as int) % 4 != 0 }\ndef test = trainingRows.findAll { (it.shipment_id.substring(1) as int) % 4 == 0 }\nassert train.size() == 24 && test.size() == 8\n\nreadinessFeatureNames = ['utilization', 'distanceKmScaled', 'slackHoursScaled'] as String[]\ndef factory = new LabelFactory()\ndef provenance = new SimpleDataSourceProvenance('Synthetic readiness training split', factory)\ndef dataset = new MutableDataset(provenance, factory)\n\ntrain.each { row ->\n    def label = new Label(row.late == 1 ? 'AT_RISK' : 'READY')\n    dataset.add(new ArrayExample(label, readinessFeatureNames, ReadinessExamples.features(row)))\n}\n\n// CART: maximum depth four, minimum child weight one, and fixed random seed 42.\nreadinessModel = new CARTClassificationTrainer(\n    4, 1.0f, 0.0f, 1.0f, false, new GiniIndex(), 42L\n).train(dataset)\n\n// Retain every held-out prediction so the score is auditable.\nreadinessEvaluation = test.collect { row ->\n    def example = new ArrayExample(\n        LabelFactory.UNKNOWN_LABEL, readinessFeatureNames, ReadinessExamples.features(row)\n    )\n    int predicted = readinessModel.predict((Example) example).output.label == 'AT_RISK' ? 1 : 0\n    new EvaluationResult(\n        row.shipment_id, ReadinessExamples.MODEL, row.late as int, predicted,\n        predicted == row.late, row.utilization as double,\n        row.distance_km as double, row.slack_hours as double\n    )\n}\ndef tp = readinessEvaluation.count { it.actual() == 1 && it.predicted() == 1 }\ndef tn = readinessEvaluation.count { it.actual() == 0 && it.predicted() == 0 }\ndef fp = readinessEvaluation.count { it.actual() == 0 && it.predicted() == 1 }\ndef fn = readinessEvaluation.count { it.actual() == 1 && it.predicted() == 0 }\n// Choose the baseline from training labels only, then score it on the holdout.\ndef majority = train.count { it.late == 1 } > train.size() / 2 ? 1 : 0\ndef baselineCorrect = test.count { it.late == majority }\nreadinessMetrics = [\n    trainingRows: train.size(), holdoutRows: test.size(),\n    holdoutAccuracy: (tp + tn) / (double) test.size(),\n    majorityBaselineAccuracy: baselineCorrect / (double) test.size(),\n    majorityBaselineClass: majority == 1 ? 'AT_RISK' : 'READY',\n    atRiskSupport: tp + fn, readySupport: tn + fp,\n    atRiskPrecision: tp + fp ? tp / (double) (tp + fp) : null,\n    atRiskRecall: tp + fn ? tp / (double) (tp + fn) : null,\n    truePositive: tp, trueNegative: tn, falsePositive: fp, falseNegative: fn,\n    split: 'shipment numeric id modulo 4', algorithm: 'Tribuo CART', maxDepth: 4, seed: 42,\n    limitation: 'Eight synthetic holdout rows with deterministic labels; not production validation'\n]\n\n// Replace this demo model's previous evaluation, keeping a browsable ten-minute report.\ndef report = group('readiness').space('model-evaluation')\nreport.all(EvaluationResult, limit: 200).findAll { it.model() == ReadinessExamples.MODEL }.each { row ->\n    report.take(EvaluationResult, where: [shipmentId: row.shipmentId(), model: row.model()], timeout: '100ms') { null }\n}\nreadinessEvaluation.each { report.write(it, Lease.of(Duration.ofMinutes(10))) }\n[metrics: readinessMetrics, holdoutPredictions: readinessEvaluation,\n browse: 'Space Details → Spaces → readiness / model-evaluation / EvaluationResult']\n",
+      "role": "action",
+      "enabled": true
+    },
+    {
+      "id": "da5c2982-cb99-420d-a146-66b673c46206",
+      "kind": "code",
+      "title": "XChart holdout confusion counts",
+      "source": "// Skip safely until the upstream cell has produced its result.\nif (!binding.hasVariable('readinessMetrics') || readinessMetrics == null) {\n    return [status: 'not ready', next: 'Run the data handoff and training cells first, then rerun this cell.']\n}\n\n// Counts expose both classes and mistakes; the baseline and rates are in the previous Result.\n// A perfect tiny synthetic holdout is not evidence of production model quality.\ndef spec = NotebookCharts.plot(\n    'bar', 'Synthetic holdout confusion counts (n=' + readinessMetrics.holdoutRows + ')',\n    ['Ready → Ready', 'Ready → Risk', 'Risk → Ready', 'Risk → Risk'],\n    [readinessMetrics.trueNegative, readinessMetrics.falsePositive,\n     readinessMetrics.falseNegative, readinessMetrics.truePositive]\n)\nspec.renderer = 'xchart'\nspec.yMin = 0\nspec.yMax = readinessMetrics.holdoutRows\nspec.yAxisTitle = 'Held-out shipments'\nspec\n",
       "role": "action",
       "enabled": true
     },
@@ -56,18 +77,21 @@
       "id": "3f614144-a8de-4d37-9499-f1df08774d54",
       "kind": "code",
       "title": "Serve predictions and publish ModelCard",
-      "source": "import ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\nimport ai.badmonkey.agentspaces.api.space.Template\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\nimport org.tribuo.impl.ArrayExample\nimport org.tribuo.classification.LabelFactory\ndef model=readinessModel\ndef featureNames=readinessFeatureNames.clone()\ndef metrics=new LinkedHashMap(readinessMetrics)\ndef g=group('readiness')\nconsole.manage(g.bind(agent('readiness-tribuo-model'){\n    take(PredictionRequest,space:'models',where:['model=readiness-cart'],pollTimeout:'200ms',returns:PredictionResult){ PredictionRequest request ->\n        def values=[request.utilization(),request.distanceKm(),request.slackHours()]\n        if(!values.every{Double.isFinite(it)} || request.utilization()<0 || request.utilization()>1 || request.distanceKm()<0 || request.slackHours()<0)\n            return new PredictionResult(request.requestId(),ReadinessExamples.MODEL,ReadinessExamples.VERSION,-1,'INVALID_FEATURES')\n        def example=new ArrayExample(LabelFactory.UNKNOWN_LABEL,featureNames,ReadinessExamples.features([utilization:request.utilization(),distance_km:request.distanceKm(),slack_hours:request.slackHours()]))\n        int label=model.predict((org.tribuo.Example) example).output.label=='AT_RISK'?1:0\n        new PredictionResult(request.requestId(),ReadinessExamples.MODEL,ReadinessExamples.VERSION,label,label==1?'AT_RISK':'READY')\n    }\n}))\nconsole.manage(ReadinessExamples.advertise(g){ReadinessExamples.modelCard(g,metrics)})\nprintln 'Tribuo ModelCard published; prediction worker active'\n",
-      "role": "worker",
-      "enabled": true
-    },
-    {
-      "id": "da5c2982-cb99-420d-a146-66b673c46206",
-      "kind": "code",
-      "title": "XChart held-out accuracy",
-      "source": "import ai.badmonkey.agentspaces.groovy.console.NotebookCharts\ndef spec=NotebookCharts.plot('bar','Synthetic holdout accuracy (not production validation)',['Accuracy'],[readinessMetrics.holdoutAccuracy])\nspec.renderer='xchart'\nspec\n",
-      "role": "action",
-      "enabled": true
+      "source": "// Skip safely until the upstream cell has produced its result.\nif (!binding.hasVariable('readinessModel') || readinessModel == null) {\n    return [status: 'not ready', next: 'Run the data handoff and training cells first, then rerun this cell.']\n}\n\n// The prediction callback closes over this trained model revision.\ndef model = readinessModel\ndef featureNames = readinessFeatureNames.clone()\nconsole.publishModel([\n    name: ReadinessExamples.MODEL, version: ReadinessExamples.VERSION, group: 'readiness',\n    description: 'Synthetic readiness CART classifier', space: 'models',\n    requestType: PredictionRequest, responseType: PredictionResult,\n    features: 'utilization,distanceKm/1000,slackHours/48', engine: 'tribuo', licence: 'Apache-2.0',\n    upstream: 'Synthetic logistics readiness; not operational training data', metrics: new LinkedHashMap(readinessMetrics),\n    predict: { PredictionRequest request ->\n        def values = [request.utilization(), request.distanceKm(), request.slackHours()]\n        if (!values.every { Double.isFinite(it) } || request.utilization() < 0 || request.utilization() > 1 ||\n            request.distanceKm() < 0 || request.slackHours() < 0) {\n            return new PredictionResult(request.requestId(), ReadinessExamples.MODEL, ReadinessExamples.VERSION, -1, 'INVALID_FEATURES')\n        }\n        def features = ReadinessExamples.features([utilization:request.utilization(), distance_km:request.distanceKm(), slack_hours:request.slackHours()])\n        def example = new ArrayExample(LabelFactory.UNKNOWN_LABEL, featureNames, features)\n        int label = model.predict((Example) example).output.label == 'AT_RISK' ? 1 : 0\n        new PredictionResult(request.requestId(), ReadinessExamples.MODEL, ReadinessExamples.VERSION, label, label == 1 ? 'AT_RISK' : 'READY')\n    }\n])\n",
+      "role": "publish",
+      "enabled": true,
+      "publication": {
+        "kind": "model",
+        "name": "readiness-cart",
+        "group": "readiness"
+      }
     }
   ],
-  "formatVersion": 1
+  "formatVersion": 1,
+  "publication": {
+    "role": "model",
+    "name": "readiness-cart",
+    "publishCell": "3f614144-a8de-4d37-9499-f1df08774d54",
+    "version": "demo-v2"
+  }
 }

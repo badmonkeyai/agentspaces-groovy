@@ -7,6 +7,7 @@ public final class ReadinessProtocol {
     public record Shipment(String id, double utilization, double distanceKm, double slackHours, int late) {}
     public record AssetQuery(String requestId, String asset) {}
     public record AssetResult(String requestId, String asset, String rowsJson) {}
+    public record EvaluationResult(String shipmentId, String model, int actual, int predicted, boolean correct, double utilization, double distanceKm, double slackHours) {}
     public record PredictionRequest(String requestId, String model, double utilization, double distanceKm, double slackHours) {}
     public record PredictionResult(String requestId, String model, String version, int late, String label) {}
 }

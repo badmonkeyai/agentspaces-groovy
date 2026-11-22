@@ -196,9 +196,9 @@ Save and Save as use compact disk and disk-with-pencil icons to the right of Run
 
 ## Logistics readiness notebooks
 
-Click **Readiness notebooks** in the top menu to open a linked Operations, Data, and Tribuo suite as three independent peers. Operations publishes synthetic shipments; Data uses FuzzyCSV, DuckDB, GINQ, and XChart and exposes a signed AssetCard; Tribuo queries it, trains a classifier, and exposes a callable ModelCard. Run the tabs in that order, then run the optional consumer cells in Operations.
+Click **Readiness notebooks** in the top menu to open a linked Operations, Data, Tribuo, and Report suite as four independent peers. Operations publishes synthetic shipments; Data uses FuzzyCSV, DuckDB, GINQ, and XChart and exposes a signed AssetCard; Tribuo queries it, trains a classifier, and exposes a callable ModelCard. Report composes both cards into a dispatch brief and publishes an AppCard. Run the four tabs in that order; the optional consumer cells in Operations remain available.
 
-Tribuo is included in the default build and desktop bundle; all three notebooks run through the standard launcher. See [the complete example](../examples/readiness/README.md) for launch commands, shared wire contracts, measured evaluation, and licensing/packaging details.
+Tribuo is included in the default build and desktop bundle; all four notebooks run through the standard launcher. See [the complete example](../examples/readiness/README.md) for launch commands, shared wire contracts, measured evaluation, and licensing/packaging details.
 
 ## Recipe Book
 
@@ -248,7 +248,7 @@ Semantic queries require `agentspaces.capabilities.semantic-discovery: true` in 
 
 Choose a group, space, and registered local record type. **Refresh objects** reads at most 200 local, live, unclaimed entries and subscribes to application events. It displays entry metadata where the Space implementation supports it, and explicit decode/metadata limitations otherwise. Browse operations never take work, renew entries, or write messages. Existing repair and replication determine when remote entries become visible.
 
-Use **Refresh objects** to browse immediately, or **+ New object…** to create an entry with a form. The **Send entry** tab accepts JSON matching a locally registered record, string-to-string tags, and a positive write lease, defaulting to 60 seconds. Supported form fields are strings, booleans, integers, longs, and doubles; use a script for complex records. The composer rejects unknown fields, unknown types, and payloads over 64 KiB. It never loads a class from a remote type name.
+Use **Refresh objects** to browse immediately, or **+ New object…** to create an entry with a form. The **Send entry** tab accepts JSON matching a locally registered record, string-to-string tags, and a positive write lease, defaulting to 60 seconds. Supported form fields are strings, booleans, integers, longs, and doubles; use a script for complex records. The composer rejects unknown fields, unknown types, and payloads over 64 KiB. It never loads a class from a remote type name. The Send entry panel shows its selected group, space, and type and starts with matching JSON fields. **Use type fields** creates a fresh template, asking before replacing edited JSON. Validation errors appear inside the panel and retain your draft; nothing is written until validation succeeds and you confirm the preview. Successful sends show the actual locally accepted operation ID; remote completion is observed separately in Events.
 
 **Preview / Send…** shows the peer, group, space, type, tags, lease, and payload before one write. **LOCAL_ACCEPTED** means the local API returned a handle. A remote observation or worker completion appears separately in Events. An uncertain outcome never causes an automatic resend. **Replay as draft** leaves the editable form for a new explicit send with a new operation id.
 
@@ -354,5 +354,110 @@ no peer configuration continues to run locally; calling `group(...)` or
 
 In **Readiness · operations**, cell 8 requires the Data and Tribuo providers.
 Run Operations, then Data, then Tribuo, and run cell 8 individually afterward.
-If its model card is absent, the cell reports **Run Tribuo first**. Opening the
-suite alone starts no peers and executes no cells.
+Client cells wait up to 20 seconds for their provider advertisements to replicate.
+On timeout they identify the required Data/Tribuo publishing worker and suggest
+checking group identity and reachable TCP seeds. Opening the suite alone starts
+no peers and executes no cells.
+
+ML cell 3 waits for Data's AssetCard instead of asserting against an immediate
+empty discovery result. Run Data through **Publish data snapshot and AssetCard**
+and keep its worker active. Stop/Interrupt cancels discovery waiting; the cell does
+not start remote notebooks or substitute synthetic local data when a provider is
+missing. Reopen the built-in readiness suite after updating the app to load the
+updated cell sources; saved notebook copies retain their original sources.
+
+See [UI tuning and the RSyntaxTextArea trial](console-ui-tuning.md) for Console preferences, editor selection, compact controls, and rendering/refresh behavior.
+
+
+## Setup imports, result objects, and pane layout
+
+Imports from a successfully executed cell remain available to later cells in that
+notebook's compiler generation. This includes aliases, package/member-type wildcard
+imports, and static imports. Each notebook owns its import context; Reset Context
+clears it. An import change invalidates dependent script compilation. Type definitions
+still follow the existing reset rules. Failed cells do not publish new imports.
+Opening a notebook never imports or executes its source.
+
+The readiness suite keeps all explicit imports in **Imports and shared wire types**,
+the first code cell. Run that cell before individual action cells, or choose
+**Run notebook** to execute the enabled cells in order. Action cells include spacing,
+comments, and explicit result values for inspection. Reopen the built-in suite to
+load updated examples; saved copies preserve their source.
+
+Each code cell has **Result** and **Objects** tabs, plus **Chart** for chart results.
+Result retains text output. Objects offers a lazy tree over the bounded result
+snapshot: expand maps, list indices, and record fields; select a leaf to see its
+value. Nulls, depth limits, omitted values and cyclic references remain explicit.
+The bottom output pane also has **Objects** for the latest result, including Simple
+Groovy. This is data navigation; it does not invoke arbitrary object getters or
+navigate a remote JVM's live heap. Existing snapshot limits still apply.
+
+Four icon controls in the upper-right bar manage screen space. The left, right and
+bottom pane icons independently hide/show their panels and preserve panel sizes.
+The focus icon hides all three in one click; clicking again restores the previous
+combination. Tabs, editor documents, active peers and output capture remain intact.
+Layout belongs to the window and survives switching notebook tabs. Choosing Chat
+reveals its right pane when necessary.
+
+Mouse-wheel and trackpad scrolling stays within a cell while its editor or result view can scroll, for both Groovy Console and RSyntaxTextArea editors. Fractional trackpad movement is retained, including after changing preferences. At the top or bottom, scrolling continues through the enclosing notebook without moving focus. Shift-wheel retains horizontal scrolling where available.
+
+The top bar groups creation under **New** and bundled examples under **Load**.
+Open, project HTML presentation, project actions, and preferences use icons with
+tooltips. The left pane has **Project**, **Fleet**, and **Recipes** tabs and spans
+the full workspace height. The right pane has **Space Details**, **Shared Files**,
+and **Chat**. Shared Files lists observed file-share metadata for the selected
+notebook's running peer; refresh it after publishing or joining. Content-store
+inspection lives in that panel's Content details tab.
+
+The bottom pane sits beneath the editors and right pane. **Execution** follows
+the selected notebook; **Errors** retains up to 500 failures across notebooks.
+Select an error to read its stack trace, then double-click it or choose **Go to
+cell** to select its notebook, expand the cell, and focus its editor. New errors
+reveal the bottom pane. Errors from closed notebooks retain their details but
+cannot navigate until the source is reopened. Clojure file and cell support is
+described in [Clojure cells](console-clojure.md).
+
+Project Explorer now includes **Working Files** above the directory tree: open
+notebooks (including unsaved examples), Groovy/Clojure scripts, and open file
+previews such as Markdown. Double-click an item to select its notebook or bring
+its preview forward. Saved file paths appear in tooltips; unsaved items are
+marked accordingly. **Load → Clojure market analysis** opens the
+[four-peer stock-analysis example](../examples/market/README.md).
+
+The **Publish…** menu inserts final Asset, Model, Agent, or App publisher starters.
+The shared [publication API](console-publications.md) manages the provider/card
+lifecycle, exposes revision details in Space Details → Publications, and supports
+headless notebook/project serving.
+
+Use **Fleet → Cards** in the left pane to discover advertised AssetCards,
+ModelCards, AgentCards and AppCards across the group. Filter by space binding and
+select a card for its full metadata in Space Details → Card details. The original
+peer/space/capability tree is under Fleet → Topology. See
+[group card discovery](console-discovery.md).
+
+## Project images in Markdown
+
+Put an image in your project (for example, `images/architecture.png`) and reference
+it from a Markdown cell or a `.md` file:
+
+```markdown
+![Readiness pipeline](images/architecture.png)
+![A filename with spaces](<images/readiness chart.png>)
+```
+
+Choose **Preview** to render a Markdown cell. Saved notebooks and `.md` previews
+resolve relative paths from their own directory; unsaved notebooks use the project
+folder. Nested notebooks can use `../images/architecture.png`. Double-clicking an
+image in Project Explorer also opens the existing image preview.
+
+PNG, JPEG, GIF and BMP render inline, scaled down to a maximum width of 760 pixels.
+Images inside backticks or fenced code stay literal. Missing or unsupported images
+show an explanatory placeholder. The renderer reads local relative paths only;
+remote URLs, absolute paths and raw HTML images are not loaded. Each raster is
+limited to 8 MiB and 16 megapixels.
+
+Single-notebook HTML export and the Print action for all notebooks embed referenced
+images, so the resulting HTML needs no sibling image folder (32 MiB image budget
+per Markdown cell). Project ZIP export includes images in its normal project file
+inventory and preserves relative paths. Sharing notebook source through a live
+session alone does not transfer local image files; share those files/project too.

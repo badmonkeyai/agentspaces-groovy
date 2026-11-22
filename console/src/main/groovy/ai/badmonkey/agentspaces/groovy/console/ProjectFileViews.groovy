@@ -91,9 +91,10 @@ class ProjectFileViews implements AutoCloseable {
         if(type=='json'){
             def node=WorkspaceStore.JSON.copy().enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(source)
             if(node==null)throw new IOException('JSON file is empty')
-            return [kind:type,tree:jsonNode('$',node),source:WorkspaceStore.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(node)]
+            String formatted=WorkspaceStore.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(node)
+            return [kind:type,tree:jsonNode('$',node),source:formatted,document:styledSource(formatted,'json')]
         }
-        [kind:type,source:source,extension:extension(file)]
+        [kind:type,source:source,extension:extension(file),document:styledSource(source,extension(file))]
     }
     void show(Path file,Map data){
         def dialog=new JDialog(window.frame,file.fileName.toString()+' · Preview',false)
@@ -101,19 +102,19 @@ class ProjectFileViews implements AutoCloseable {
         def content=new JPanel(new BorderLayout(6,6));content.border=BorderFactory.createEmptyBorder(8,10,8,10)
         def toolbar=new JPanel(new BorderLayout());def path=new JLabel(file.toString());path.putClientProperty('html.disable',true);path.toolTipText=file.toString();toolbar.add(path,BorderLayout.CENTER)
         def actions=new JPanel(new FlowLayout(FlowLayout.RIGHT,4,0));actions.add(WorkspaceWindow.button('Reload'){dialog.dispose();open(file)});actions.add(WorkspaceWindow.button('Open in system app'){openSystem(file)});toolbar.add(actions,BorderLayout.EAST);content.add(toolbar,BorderLayout.NORTH)
-        content.add(component(data),BorderLayout.CENTER);dialog.contentPane=content;dialog.setSize(960,680);dialog.setLocationRelativeTo(window.frame)
-        dialogs[file]=dialog;dialog.addWindowListener(new WindowAdapter(){@Override void windowClosed(WindowEvent e){if(dialogs[file]?.is(dialog))dialogs.remove(file)}})
-        dialog.visible=true
+        content.add(component(data,file.parent),BorderLayout.CENTER);dialog.contentPane=content;dialog.setSize(960,680);dialog.setLocationRelativeTo(window.frame)
+        dialogs[file]=dialog;window.projectExplorer.refreshWorking();dialog.addWindowListener(new WindowAdapter(){@Override void windowClosed(WindowEvent e){if(dialogs[file]?.is(dialog))dialogs.remove(file);window.projectExplorer.refreshWorking()}})
+        dialog.visible=true;window.projectExplorer.refreshWorking()
     }
-    static JComponent component(Map data){
+    static JComponent component(Map data,Path base=null){
         switch(data.kind){
             case 'table':return table(data)
             case 'json':
-                def tabs=new JTabbedPane();def tree=new JTree(data.tree as DefaultMutableTreeNode);tree.accessibleContext.accessibleName='JSON structure';tree.cellRenderer=new DefaultTreeCellRenderer(){@Override Component getTreeCellRendererComponent(JTree t,Object v,boolean s,boolean e,boolean l,int r,boolean f){def label=super.getTreeCellRendererComponent(t,v,s,e,l,r,f);label.putClientProperty('html.disable',true);label}};tabs.addTab('Structure',new JScrollPane(tree));tabs.addTab('Formatted JSON',source(data.source as String,'json'));return tabs
+                def tabs=new JTabbedPane();def tree=new JTree(data.tree as DefaultMutableTreeNode);tree.accessibleContext.accessibleName='JSON structure';tree.cellRenderer=new DefaultTreeCellRenderer(){@Override Component getTreeCellRendererComponent(JTree t,Object v,boolean s,boolean e,boolean l,int r,boolean f){def label=super.getTreeCellRendererComponent(t,v,s,e,l,r,f);label.putClientProperty('html.disable',true);label}};tabs.addTab('Structure',new JScrollPane(tree));tabs.addTab('Formatted JSON',source(data.source as String,'json',data.document as StyledDocument));return tabs
             case 'markdown':
-                def tabs=new JTabbedPane();tabs.addTab('Preview',new JScrollPane(MarkdownView.render(data.source as String)));tabs.addTab('Source',source(data.source as String,'md'));return tabs
+                def tabs=new JTabbedPane();tabs.addTab('Preview',new JScrollPane(MarkdownView.render(data.source as String,base)));tabs.addTab('Source',source(data.source as String,'md',data.document as StyledDocument));return tabs
             case 'image':return image(data.image as BufferedImage)
-            default:return source(data.source as String,data.extension as String)
+            default:return source(data.source as String,data.extension as String,data.document as StyledDocument)
         }
     }
     static JComponent table(Map data){
@@ -133,8 +134,23 @@ class ProjectFileViews implements AutoCloseable {
             }
         }
         def search=new JTextField(24);search.accessibleContext.accessibleName='Filter CSV rows';def count=new JLabel()
-        Closure update={String needle=search.text.toLowerCase(Locale.ROOT);(table.rowSorter as TableRowSorter).rowFilter=needle?new RowFilter(){@Override boolean include(RowFilter.Entry entry){(0..<entry.valueCount).any{entry.getStringValue(it).toLowerCase(Locale.ROOT).contains(needle)}}}:null;count.text="${table.rowCount} / ${data.rows.size()} rows · ${columns} columns"+(data.total>data.rows.size()?" · preview of ${data.total} rows":'')}
-        WorkspaceWindow.changed(search.document){update.call()};update.call()
+        long[] version=[0L]
+        Closure apply={String needle,BitSet matches->
+            (table.rowSorter as TableRowSorter).rowFilter=needle?new RowFilter(){@Override boolean include(RowFilter.Entry entry){matches.get(entry.identifier as int)}}:null
+            count.text="${table.rowCount} / ${data.rows.size()} rows · ${columns} columns"+(data.total>data.rows.size()?" · preview of ${data.total} rows":'')
+        }
+        Closure calculate={String needle->BitSet matches=new BitSet(data.rows.size());data.rows.eachWithIndex{row,i->if(!needle||row.any{it.toString().toLowerCase(Locale.ROOT).contains(needle)})matches.set(i)};matches}
+        def debounce=new javax.swing.Timer(150,null);debounce.repeats=false
+        debounce.addActionListener{
+            String needle=search.text.toLowerCase(Locale.ROOT);long expected=version[0]
+            Thread.ofVirtual().start{BitSet matches=calculate(needle);WorkspaceWindow.later{if(version[0]==expected)apply(needle,matches)}}
+        }
+        WorkspaceWindow.changed(search.document){
+            version[0]++
+            if(data.rows.size()<=200){String needle=search.text.toLowerCase(Locale.ROOT);apply(needle,calculate(needle))}
+            else debounce.restart()
+        }
+        apply('',new BitSet())
         def top=new JPanel(new BorderLayout(8,4));top.add(new JLabel('Filter rows'),BorderLayout.WEST);top.add(search,BorderLayout.CENTER);top.add(count,BorderLayout.EAST)
         def panel=new JPanel(new BorderLayout(4,6));panel.add(top,BorderLayout.NORTH);panel.add(new JScrollPane(table),BorderLayout.CENTER);panel
     }
@@ -150,16 +166,19 @@ class ProjectFileViews implements AutoCloseable {
         }
         node
     }
-    static JComponent source(String text,String language){
-        def area=new JTextPane(){@Override boolean getScrollableTracksViewportWidth(){false}};area.editable=false;area.font=new Font(Font.MONOSPACED,Font.PLAIN,13);area.text=text;area.accessibleContext.accessibleName='Read-only '+language+' source'
-        // Small, offline lexical coloring; never compiles or evaluates project source.
-        def doc=area.styledDocument
+    static StyledDocument styledSource(String text,String language){
+        def doc=new DefaultStyledDocument();doc.insertString(0,text,null)
         def base=new SimpleAttributeSet();StyleConstants.setForeground(base,new Color(0x1e2d41));doc.setCharacterAttributes(0,doc.length,base,true)
         Pattern tokens=Pattern.compile('(?s)("(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\')|(/\\*.*?\\*/|//[^\\r\\n]*|(?m:^\\s*;[^\\r\\n]*))|\\b(class|interface|enum|record|public|private|protected|static|final|void|return|new|if|else|try|catch|throw|import|package|def|defn|let|fn|ns|require|true|false|null|nil|for|while|extends|implements)\\b|\\b\\d+(?:\\.\\d+)?\\b')
         def matcher=tokens.matcher(text)
         while(matcher.find()){
             def style=new SimpleAttributeSet();StyleConstants.setForeground(style,new Color(matcher.group(1)!=null?0x9b3c18:matcher.group(2)!=null?0x58735a:Character.isDigit(text.charAt(matcher.start()))?0x075e8a:0x6b34a0));doc.setCharacterAttributes(matcher.start(),matcher.end()-matcher.start(),style,true)
         }
+        doc
+    }
+    static JComponent source(String text,String language,StyledDocument prepared=null){
+        def area=new JTextPane(prepared?:styledSource(text,language)){@Override boolean getScrollableTracksViewportWidth(){false}}
+        area.editable=false;area.font=new Font(Font.MONOSPACED,Font.PLAIN,13);area.accessibleContext.accessibleName='Read-only '+language+' source'
         area.caretPosition=0
         def lines=new JTextArea((1..Math.max(1,text.count('\n')+1)).join('\n'));lines.editable=false;lines.font=area.font;lines.background=new Color(0xf1f3f6);lines.foreground=Color.GRAY;lines.border=BorderFactory.createEmptyBorder(3,6,0,6)
         def scroll=new JScrollPane(area);scroll.setRowHeaderView(lines);scroll

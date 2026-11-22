@@ -37,21 +37,38 @@ class NotebookTheme {
          'TextField.selectionBackground':MINT,'TextArea.selectionBackground':MINT,
          'CheckBox.background':PAPER,'CheckBox.foreground':MUTED,'ComboBox.background':CARD,
          'ComboBox.foreground':INK,'ToolTip.background':INK,'ToolTip.foreground':CARD].each{k,v->UIManager.put(k,v)}
-        ['defaultFont':font,'Component.arc':6,'Component.focusWidth':1,'Component.innerFocusWidth':0,
+        ['defaultFont':font,'Component.arc':8,'Component.focusWidth':1,'Component.innerFocusWidth':0,
          'Component.borderColor':LINE,'Component.focusColor':MINT,'Component.focusedBorderColor':GREEN,
-         'Button.arc':6,'Button.borderColor':LINE,'Button.focusedBorderColor':GREEN,'TextComponent.arc':5,
+         'Button.arc':8,'Button.borderColor':LINE,'Button.focusedBorderColor':GREEN,'TextComponent.arc':5,
          'TabbedPane.underlineColor':GREEN,'TabbedPane.tabHeight':34,'TabbedPane.contentSeparatorHeight':1,
          'TabbedPane.selectedBackground':CARD,'Tree.rowHeight':25,'Tree.wideSelection':true,
          'Table.showHorizontalLines':true,'Table.showVerticalLines':false].each{k,v->UIManager.put(k,v)}
 
+        applyDensity()
         installed=true
     }
-    static void button(JButton button,boolean primary=false){
+    static boolean compact(){Boolean.parseBoolean(System.getProperty('agentspaces.console.compact','true'))}
+    static void applyDensity(){
+        UIManager.put('Button.margin',compact()?new Insets(4,9,4,9):new Insets(7,12,7,12))
+        UIManager.put('Table.rowHeight',compact()?24:28)
+        UIManager.put('Tree.rowHeight',compact()?24:28)
+        UIManager.put('TabbedPane.tabHeight',compact()?31:36)
+        UIManager.put('Component.minimumHeight',compact()?26:30)
+        UIManager.put('ScrollBar.showButtons',false)
+        UIManager.put('Table.alternateRowColor',new Color(0xf2f5f2))
+    }
+    static void refreshDensity(Container root){
+        root.components.each{component->
+            if(component instanceof JButton){component.margin=component.icon!=null?(compact()?new Insets(3,5,3,5):new Insets(5,6,5,6)):(compact()?new Insets(4,9,4,9):new Insets(7,12,7,12))}
+            if(component instanceof Container)refreshDensity(component)
+        }
+    }
+    static void button(AbstractButton button,boolean primary=false){
         button.font=new Font(Font.SANS_SERIF,primary?Font.BOLD:Font.PLAIN,13)
         button.background=primary?MINT:CARD;button.foreground=INK
         button.opaque=true;button.contentAreaFilled=true
-        button.margin=new Insets(6,11,6,11)
-        button.putClientProperty(com.formdev.flatlaf.FlatClientProperties.STYLE,primary?'arc: 6; borderColor: #285a43; focusedBorderColor: #285a43':'arc: 6; borderColor: #deddd6; focusedBorderColor: #285a43')
+        button.margin=compact()?new Insets(4,9,4,9):new Insets(7,12,7,12)
+        button.putClientProperty(com.formdev.flatlaf.FlatClientProperties.STYLE,primary?'arc: 8; borderColor: #285a43; focusedBorderColor: #285a43':'arc: 8; borderColor: #deddd6; focusedBorderColor: #285a43')
         button.cursor=Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
     }
     static JLabel caption(String text){

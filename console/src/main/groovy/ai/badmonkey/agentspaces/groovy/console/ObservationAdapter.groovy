@@ -11,6 +11,7 @@ import ai.badmonkey.agentspaces.console.ConsoleView
 import ai.badmonkey.agentspaces.console.TrafficPanel
 import ai.badmonkey.agentspaces.console.ContentPanel
 import ai.badmonkey.agentspaces.api.space.*
+import ai.badmonkey.agentspaces.api.ad.*
 import java.time.*
 import java.util.concurrent.*
 
@@ -34,11 +35,24 @@ class ObservationAdapter implements AutoCloseable {
         }
     }
     Map snapshot() {
+        Map budget=SnapshotValues.budget()
         [peer:runtime.identity().peerId().value(), observedAt:Instant.now().toString(),
          groups:views.collect { name,view ->
              def g = runtime.context(name).group()
-             [name:name, members:view.members().take(1000), ads:view.ads().take(1000), spaces:g.spaceNames().toList().sort()]
+             def cards=g.discovery().find(Advertisement,{ad->ad instanceof AssetCard||ad instanceof ModelCard||ad instanceof AgentCard||ad instanceof AppCard} as java.util.function.Predicate)
+             cards=cards.sort(false){ad->(ad instanceof AssetCard?'0':ad instanceof ModelCard?'1':ad instanceof AgentCard?'2':'3')+ad.id()}
+             [name:name, members:view.members().take(1000), ads:view.ads().take(1000), spaces:g.spaceNames().toList().sort(),
+              cards:cards.take(200).collect{cardRow(name,it,budget)},cardsOmitted:Math.max(0,cards.size()-200)]
          }]
+    }
+    static Map cardRow(String group,Advertisement card,Map budget){
+        String kind,title;Set<String> spaces=new LinkedHashSet<>()
+        String browseSpace=null,browseType=null
+        if(card instanceof AssetCard){kind='asset';title=card.asset();spaces.addAll([card.access().space,card.access().entrySpace].findAll{it});browseSpace=card.access().entrySpace?:card.access().space;browseType=card.access().entryType?:card.access().responseType}
+        else if(card instanceof ModelCard){kind='model';title=card.name()+'@'+card.version();if(card.limits().space)spaces.add(card.limits().space);browseSpace=card.limits().space;browseType=card.limits().responseType}
+        else if(card instanceof AgentCard){kind='agent';title=card.agent().localName();spaces.addAll(card.spaceBindings().values());card.actions()?.each{if(it.space())spaces.add(it.space())};browseSpace=spaces.find();browseType=card.produces().find()?:card.consumes().find()}
+        else{kind='app';title=card.name()+'@'+card.version();card.reads().each{String ref->spaces.add(ref.startsWith(group+'/')?ref.substring(group.length()+1):ref)};browseSpace=spaces.find()}
+        [id:card.id(),issued:card.issued().toString(),group:group,kind:kind,title:title,issuer:card.issuer().value(),spaces:spaces.toList().sort(),browseSpace:browseSpace,browseType:browseType,card:SnapshotValues.freeze(card,budget)]
     }
     Object traffic() { TrafficPanel.of(runtime.node()).data() }
     Object content() {

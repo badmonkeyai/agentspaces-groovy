@@ -20,7 +20,10 @@ class NotebookUxTest {
                 assertThat(window.header.showing).isTrue()
                 assertThat(window.workspaceDeck.components.find{it.accessibleContext?.accessibleName=='No notebooks open'}.showing).isTrue()
                 assertThat(window.closeTabButton.enabled).isFalse()
-                NotebookInsertionDesktopTest.descendants(window.header).find{it instanceof JButton&&it.text=='New notebook'}.doClick()
+                NotebookInsertionDesktopTest.descendants(window.header).find{it instanceof JButton&&it.text=='New'}.doClick()
+                def menu=MenuSelectionManager.defaultManager().selectedPath.find{it instanceof JPopupMenu}
+                menu.components.find{it instanceof JMenuItem&&it.text=='New notebook'}.doClick()
+                MenuSelectionManager.defaultManager().clearSelectedPath()
                 assertThat(window.notebooks).hasSize(1)
                 assertThat(window.active().notebookPanel.showing).isTrue()
                 assertThat(window.closeTabButton.enabled).isTrue()
@@ -39,7 +42,7 @@ class NotebookUxTest {
             ConsolePeerTest.until{page.objectRows.size()==3 && page.executionOutput.text.contains('Catalogue ready')}
             assertThat(page.objectRows*.value*.sku()).containsExactlyInAnyOrder('kite','compass','mug')
             SwingUtilities.invokeAndWait{
-                window.leftViews.selectedIndex=1
+                window.leftViews.selectedIndex=1;page.fleetViews.selectedIndex=1
                 assertThat(page.objects.columnCount).isEqualTo(4)
                 assertThat(page.executionOutput.text).contains('Catalogue ready')
                 def node=((javax.swing.tree.DefaultMutableTreeNode)page.tree.model.root).breadthFirstEnumeration().toList().find{it.userObject instanceof WorkspaceWindow.TargetLabel && it.userObject.space=='catalogue'}
@@ -81,7 +84,7 @@ class NotebookUxTest {
                 window.editors.selectedIndex=0
                 assertThat(window.active()).isSameAs(page)
                 assertThat(((java.awt.BorderLayout)window.spaceDetails.layout).getLayoutComponent(java.awt.BorderLayout.CENTER)).isSameAs(page.toolsPanel)
-                assertThat(window.bottom.getComponent(0)).isSameAs(page.outputPanel)
+                assertThat(window.notebookOutput.getComponent(0)).isSameAs(page.outputPanel)
             }
             Path saved=Files.createTempFile('notebook-with-markdown-','.json')
             try{new WorkspaceStore().save(saved,page.document);assertThat(new WorkspaceStore().load(saved).blocks[1].kind).isEqualTo('markdown')}

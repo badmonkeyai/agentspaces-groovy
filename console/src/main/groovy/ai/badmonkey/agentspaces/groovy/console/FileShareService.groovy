@@ -20,6 +20,15 @@ class FileShareService {
         String key=root.relativize(real).toString().replace('\\','/')
         [path:real.toString(),key:key,size:size,name:real.fileName.toString(),mediaType:Files.probeContentType(real)?:'application/octet-stream']
     }
+    static List<Map> list(SessionKernel kernel){
+        kernel.schemas.register(SharedFile)
+        List<Map> rows=[]
+        kernel.runtime.spaces().groupNames().each{g->kernel.runtime.context(g).group().spaceNames().each{s->
+            if(rows.size()<1000)kernel.runtime.context(g).group().space(s).readAll(Template.of(SharedFile),Math.min(200,1000-rows.size())).each{file->
+                rows.add([group:g,space:s,key:file.key(),size:file.size(),mediaType:file.mediaType(),root:file.root()])
+            }
+        }};rows
+    }
     static Map publish(SessionKernel kernel,Path project,Path file,String group,String space){
         if(kernel.runtime==null)throw new IllegalStateException('Start the notebook peer before adding a file to its space')
         if(!group||!space)throw new IllegalArgumentException('Select the target group and space in Space Details first')

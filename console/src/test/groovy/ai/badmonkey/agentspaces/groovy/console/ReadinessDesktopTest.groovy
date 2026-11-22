@@ -8,16 +8,22 @@ import static org.assertj.core.api.Assertions.*
 
 @EnabledIfSystemProperty(named='console.desktop',matches='true')
 class ReadinessDesktopTest {
-    @Test @org.junit.jupiter.api.Timeout(100L) void individualClassifierCellStartsItsPeerAndThenCallsTheLiveModel(){
+    @Test @org.junit.jupiter.api.Timeout(100L) void setupStartsThePeerAndClassifierCallsTheLiveModel(){
         NotebookWindow window
         try{
             SwingUtilities.invokeAndWait{window=new NotebookWindow();ReadinessNotebooks.openAll(window)}
-            def pages=window.notebooks.takeRight(3),ops=pages[0],data=pages[1],ml=pages[2]
-            Map classifier=ops.document.blocks[7],seed=ops.document.blocks[2]
-            SwingUtilities.invokeAndWait{ops.run(classifier,ops.cards[classifier.id].editor,false)}
+            def pages=window.notebooks.takeRight(4),ops=pages[0],data=pages[1],ml=pages[2]
+            Map classifier=ops.document.blocks[7],seed=ops.document.blocks[2],setup=ops.document.blocks[1]
+            SwingUtilities.invokeAndWait{ops.run(setup,ops.cards[setup.id].editor,false)}
+            ConsolePeerTest.until{ops.kernel.runs[setup.id]?.state=='succeeded'}
+            SwingUtilities.invokeAndWait{
+                Map coldRun=new LinkedHashMap(classifier)
+                coldRun.source=classifier.source.replace("awaitModel(group('readiness'))","awaitModel(group('readiness'), java.time.Duration.ofMillis(200))")
+                ops.run(coldRun,ops.cards[classifier.id].editor,false)
+            }
             ConsolePeerTest.until{ops.kernel.runs[classifier.id]?.state=='failed'}
             assertThat(ops.kernel.runtime).isNotNull()
-            assertThat(ops.kernel.runs[classifier.id].error.message).contains('Run Tribuo first').doesNotContain('MissingMethodException')
+            assertThat(ops.kernel.runs[classifier.id].error.message).contains('ModelCard readiness-cart','Tribuo notebook').doesNotContain('MissingMethodException')
             SwingUtilities.invokeAndWait{ops.run(seed,ops.cards[seed.id].editor,false)}
             ConsolePeerTest.until{ops.kernel.runs[seed.id]?.state=='succeeded'}
             SwingUtilities.invokeAndWait{data.startSession()}
@@ -30,6 +36,12 @@ class ReadinessDesktopTest {
             ConsolePeerTest.until{ml.kernel.evaluate(WorkspaceStore.block('code','Wait for asset','group("readiness").discovery().find(ai.badmonkey.agentspaces.api.ad.AssetCard){it.asset()=="logistics-readiness"}.size()')).get(5,java.util.concurrent.TimeUnit.SECONDS)>0}
             SwingUtilities.invokeAndWait{ml.runNotebook()}
             ConsolePeerTest.until{ml.notebookState.text=='✓ Notebook complete'}
+            ConsolePeerTest.until{ml.objectRows.size()==8}
+            SwingUtilities.invokeAndWait{
+                assertThat(ml.space.selectedItem).isEqualTo('model-evaluation')
+                assertThat(ml.objects.columnCount).isEqualTo(8)
+                assertThat(ml.browserStatus.text).contains('8 object(s)')
+            }
             ConsolePeerTest.until{ops.kernel.evaluate(WorkspaceStore.block('code','Wait for model','group("readiness").discovery().find(ai.badmonkey.agentspaces.api.ad.ModelCard){it.name()=="readiness-cart"}.size()')).get(5,java.util.concurrent.TimeUnit.SECONDS)>0}
             SwingUtilities.invokeAndWait{ops.run(classifier,ops.cards[classifier.id].editor,false)}
             ConsolePeerTest.until{ops.kernel.runs[classifier.id]?.state=='succeeded'}
@@ -37,17 +49,17 @@ class ReadinessDesktopTest {
             assertThat(ops.kernel.lastResult.late).isIn(0,1)
         }finally{if(window!=null)SwingUtilities.invokeAndWait{window.dispose()}}
     }
-    @Test void suiteOpensThreeIndependentPeersAsSourceWithoutStartingAnything(){
+    @Test void suiteOpensFourIndependentPeersAsSourceWithoutStartingAnything(){
         NotebookWindow window
         try{
             SwingUtilities.invokeAndWait{
                 window=new NotebookWindow()
                 ReadinessNotebooks.openAll(window)
-                def pages=window.notebooks.takeRight(3)
-                assertThat(pages*.document*.title).containsExactly('Readiness · operations','Readiness · data','Readiness · ml')
+                def pages=window.notebooks.takeRight(4)
+                assertThat(pages*.document*.title).containsExactly('Readiness · operations','Readiness · data','Readiness · ml','Readiness · report')
                 assertThat(pages*.kernel*.process).containsOnlyNulls()
-                assertThat(pages*.explicitConfig.toSet()).hasSize(3)
-                assertThat(pages.collect{PeerConfiguration.load(it.explicitConfig).agentspaces.bind}.toSet()).hasSize(3)
+                assertThat(pages*.explicitConfig.toSet()).hasSize(4)
+                assertThat(pages.collect{PeerConfiguration.load(it.explicitConfig).agentspaces.bind}.toSet()).hasSize(4)
                 assertThat(window.active()).isSameAs(pages[0])
                 def ml=pages[2]
                 NotebookInsertionDesktopTest.descendants(ml.toolsPanel).find{it instanceof JButton&&it.accessibleContext.accessibleName=='Refresh objects'}.doClick()

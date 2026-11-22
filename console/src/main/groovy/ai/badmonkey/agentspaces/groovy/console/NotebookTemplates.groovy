@@ -32,7 +32,7 @@ class NotebookTemplates {
         doc
     }
     static Path localConfiguration() {
-        int port=new ServerSocket(0).withCloseable{it.localPort}
+        int port=LocalPorts.one()
         Path yaml=Files.createTempFile('groovy-notebook-', '.yaml');yaml.toFile().deleteOnExit()
         Files.writeString(yaml,"""agentspaces:
   bind: 127.0.0.1:$port

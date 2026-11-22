@@ -15,9 +15,9 @@ class RemoteSchemaCatalog {
     RemoteType resolve(String name){def t=types[name];if(t==null)throw new IllegalArgumentException('Run the Types cell first: '+name);t}
     Object decode(String name,String json){
         if(json.getBytes('UTF-8').length>65536)throw new IllegalArgumentException('Payload exceeds 64 KiB')
-        Map values=WorkspaceStore.JSON.readValue(json,Map)
+        Map values=ComposerDrafts.object(json,'Payload')
         def fields=resolve(name).recordComponents
-        if(values.keySet()!=(fields*.name as Set))throw new IllegalArgumentException('Expected fields: '+fields*.name)
+        ComposerDrafts.fields(name,values,fields)
         fields.each{c->
             if(c.type==Object)throw new IllegalArgumentException('Use a script for complex field '+c.name)
             def v=values[c.name]

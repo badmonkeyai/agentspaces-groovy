@@ -28,7 +28,12 @@ class NotebookCharts {
         List x=raw.kind in ['line','scatter']?raw.x.collect{number(it)}:raw.x.collect{String.valueOf(it).take(40)}
         if(raw.kind=='pie'&&y.size()>16)throw new IllegalArgumentException('Pie charts support at most 16 categories')
         if(raw.kind=='pie'&&(y.any{it<0}||y.sum()<=0))throw new IllegalArgumentException('Pie values must be nonnegative with a positive total')
-        [chartVersion:1,kind:raw.kind,title:String.valueOf(raw.title?:'Chart').take(160),x:x,y:y]
+        Map spec=[chartVersion:1,kind:raw.kind,title:String.valueOf(raw.title?:'Chart').take(160),x:x,y:y]
+        if(raw.yMin!=null)spec.yMin=number(raw.yMin)
+        if(raw.yMax!=null)spec.yMax=number(raw.yMax)
+        if(spec.yMin!=null&&spec.yMax!=null&&spec.yMin>=spec.yMax)throw new IllegalArgumentException('Chart yMax must exceed yMin')
+        if(raw.yAxisTitle!=null)spec.yAxisTitle=String.valueOf(raw.yAxisTitle).take(80)
+        spec
     }
     private static double number(Object value){
         if(!(value instanceof Number)||!Double.isFinite(value.doubleValue()))throw new IllegalArgumentException('Chart values must be finite numbers')
@@ -38,7 +43,11 @@ class NotebookCharts {
         Map spec=validate(raw)
         if(raw.renderer=='xchart'){
             if(spec.kind!='bar')throw new IllegalArgumentException('The XChart adapter currently supports category bar charts')
-            def chart=new org.knowm.xchart.CategoryChartBuilder().width(760).height(440).title(spec.title as String).xAxisTitle('Category').yAxisTitle('Value').build()
+            def chart=new org.knowm.xchart.CategoryChartBuilder().width(760).height(440).title(spec.title as String).xAxisTitle('Category').yAxisTitle(spec.yAxisTitle?:'Value').build()
+            chart.styler.legendVisible=false
+            chart.styler.availableSpaceFill=0.6d
+            chart.styler.setYAxisMin((spec.yMin!=null?spec.yMin:0d) as Double)
+            if(spec.yMax!=null)chart.styler.setYAxisMax(spec.yMax as Double)
             chart.addSeries('Readiness',spec.x,spec.y)
             return org.knowm.xchart.BitmapEncoder.getBitmapBytes(chart,org.knowm.xchart.BitmapEncoder.BitmapFormat.PNG)
         }
@@ -55,7 +64,7 @@ class NotebookCharts {
                     if(i<16){g.fillRect(410,75+i*20,12,12);g.color=NotebookTheme.INK;g.drawString(spec.x[i].toString().take(20)+' '+String.format(Locale.ROOT,'%.1f%%',100*v/total),430,86+i*20)}}
             }else{
                 int left=70,top=65,w=650,h=300,n=spec.y.size()
-                double ymin=Math.min(0d,spec.y.min() as double),ymax=Math.max(0d,spec.y.max() as double);if(ymin==ymax)ymax=ymin+1d
+                double ymin=spec.yMin!=null?spec.yMin:Math.min(0d,spec.y.min() as double),ymax=spec.yMax!=null?spec.yMax:Math.max(0d,spec.y.max() as double);if(ymin==ymax)ymax=ymin+1d
                 def py={double value->top+h-(value-ymin)/(ymax-ymin)*h}
                 g.font=new Font(Font.SANS_SERIF,Font.PLAIN,11)
                 (0..5).each{i->double value=ymin+(ymax-ymin)*i/5;int yy=py(value) as int;g.color=NotebookTheme.LINE;g.drawLine(left,yy,left+w,yy);g.color=NotebookTheme.MUTED;g.drawString(String.format(Locale.ROOT,'%.2f',value),8,yy+4)}

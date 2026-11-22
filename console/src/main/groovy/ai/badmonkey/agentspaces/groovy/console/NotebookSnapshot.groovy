@@ -43,6 +43,7 @@ class NotebookSnapshot {
             }
             snapshot.spaceViewsOmitted=Math.max(0,views-256)
         }
+        snapshot.publications=kernel.publications.snapshots()
         snapshot.generation=generation;snapshot.generationChanged=kernel.generation!=generation
         snapshot.valueBudget=budget
         snapshot.finishedAt=Instant.now().toString()

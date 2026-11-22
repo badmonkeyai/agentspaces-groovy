@@ -1,6 +1,6 @@
 {
   "id": "b01b16af-da83-4768-a915-db5ad3927652",
-  "title": "Readiness \u00b7 data",
+  "title": "Readiness · data",
   "session": {
     "defaultGroup": "readiness",
     "configRef": "data.yaml"
@@ -16,7 +16,17 @@
       "shipments": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
       "assets": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
       "data-requests": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$AssetResult",
-      "models": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$PredictionResult"
+      "models": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$PredictionResult",
+      "model-evaluation": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$EvaluationResult"
+    },
+    "serve": {
+      "waitFor": [
+        {
+          "space": "shipments",
+          "type": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
+          "minCount": 32
+        }
+      ]
     }
   },
   "blocks": [
@@ -24,23 +34,23 @@
       "id": "ee9fd0ef-eedb-4a42-b7d6-4e0cafcc9cfe",
       "kind": "markdown",
       "title": "Data asset provider",
-      "source": "# Logistics readiness: data asset\nRun Operations first. This notebook merges two synthetic carrier feeds with FuzzyCSV, uses in-memory DuckDB SQL and GINQ over space data, plots with XChart, and exposes a queryable AssetCard.\n\nFuzzy matching aligns misspelled **column headers**, not shipment identities. The resulting schema and row count are validated. The query worker serves a bounded snapshot, not arbitrary SQL from remote callers. Rerun analysis and replace the worker to publish a new snapshot. Stop its worker to stop queries and refresh; the card then ages out within its TTL.",
+      "source": "# Logistics readiness: data asset\nRun Operations first. This notebook merges two synthetic carrier feeds with FuzzyCSV, uses in-memory DuckDB SQL and GINQ over space data, plots with XChart, and exposes a queryable AssetCard.\n\nFuzzy matching aligns misspelled **column headers**, not shipment identities. The resulting schema and row count are validated. The query worker serves a bounded snapshot, not arbitrary SQL from remote callers. Rerun analysis and replace the worker to publish a new snapshot. Stop its worker to stop queries and refresh; the card then ages out within its TTL.\n\nRun **Imports and shared wire types** before individual action cells. Imports carry across this notebook until Reset Context; opening a notebook executes nothing. Use the **Objects** tab beside Result to expand returned maps, lists, and record fields.",
       "role": "action",
       "enabled": true
     },
     {
       "id": "d69b03f4-b62e-42c8-a210-3210c5b75aca",
       "kind": "code",
-      "title": "Register shared wire records",
+      "title": "Imports and shared wire types",
       "enabled": true,
       "role": "setup",
-      "source": "import ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\n[Shipment, AssetQuery, AssetResult, PredictionRequest, PredictionResult].each { console.register(it) }\n"
+      "source": "// Run this setup cell first. Its imports apply to later cells in this notebook.\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\nimport ai.badmonkey.agentspaces.api.space.Template\nimport ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.NotebookCharts\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\n\nimport com.fasterxml.jackson.databind.ObjectMapper\nimport fuzzycsv.FuzzyCSV\nimport fuzzycsv.FuzzyCSVTable\n\n// All three peers use the same typed wire records.\ndef wireTypes = [Shipment, AssetQuery, AssetResult, PredictionRequest, PredictionResult, EvaluationResult]\nwireTypes.each { console.register(it) }\n\n[registeredTypes: wireTypes.collect { it.simpleName }]\n"
     },
     {
       "id": "386ba06e-655d-4516-8190-b513c32afc0f",
       "kind": "code",
       "title": "Merge carrier feeds with FuzzyCSV",
-      "source": "import ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\nimport ai.badmonkey.agentspaces.api.space.Template\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\ndef source=group('readiness').space('shipments').readAll(Template.of(Shipment),200)\nassert source.size()==32 : 'Run Operations first and wait for replication'\n// Simulate two carrier CSV feeds with a misspelled header in the second.\nimport fuzzycsv.FuzzyCSV\nimport fuzzycsv.FuzzyCSVTable\ndef values = { row -> [row.id(),row.utilization(),row.distanceKm(),row.slackHours(),row.late()] }\ndef feedA = [['shipment_id','utilization','distance_km','slack_hours','late']] + source.take(16).collect(values)\ndef feedB = [['shipmnt_id','utilization','distance_km','slack_hours','late']] + source.drop(16).collect(values)\ndef previousThreshold=FuzzyCSV.ACCURACY_THRESHOLD.get()\ntry {\n    FuzzyCSV.ACCURACY_THRESHOLD.set(0.8d)\n    readinessRows=FuzzyCSVTable.tbl(feedA).mergeByColumn(feedB).toMapList()\n} finally { FuzzyCSV.ACCURACY_THRESHOLD.set(previousThreshold) }\nassert readinessRows.size()==32 && readinessRows.every{it.keySet().containsAll(['shipment_id','utilization','distance_km','slack_hours','late'])}\nprintln readinessRows.take(5)\n",
+      "source": "// A newly joined peer may need time to receive Operations' shipment batch.\ndef lane = group('readiness').space('shipments')\ndef source = ReadinessExamples.awaitAvailable(\n    '32 shipment facts. Run Operations first and keep its peer running.',\n    Duration.ofSeconds(20)\n) {\n    def rows = lane.readAll(Template.of(Shipment), 200)\n    rows.size() == 32 ? rows : null\n}\n\n// Simulate two carrier feeds. The second feed misspells the shipment ID header.\ndef columns = ['shipment_id', 'utilization', 'distance_km', 'slack_hours', 'late']\ndef values = { row ->\n    [row.id(), row.utilization(), row.distanceKm(), row.slackHours(), row.late()]\n}\ndef feedA = [columns] + source.take(16).collect(values)\ndef feedB = [['shipmnt_id'] + columns.drop(1)] + source.drop(16).collect(values)\n\n// Restore the thread's matching threshold even if the merge fails.\ndef previousThreshold = FuzzyCSV.ACCURACY_THRESHOLD.get()\ntry {\n    FuzzyCSV.ACCURACY_THRESHOLD.set(0.8d)\n    readinessRows = FuzzyCSVTable.tbl(feedA).mergeByColumn(feedB).toMapList()\n} finally {\n    FuzzyCSV.ACCURACY_THRESHOLD.set(previousThreshold)\n}\n\nassert readinessRows.size() == 32\nassert readinessRows.every { it.keySet().containsAll(columns) }\n[mergedRows: readinessRows.size(), preview: readinessRows.take(5)]\n",
       "role": "action",
       "enabled": true
     },
@@ -48,7 +58,7 @@
       "id": "96b8644d-2bc2-42a1-bc2d-c93e555b5c9e",
       "kind": "code",
       "title": "DuckDB SQL analysis",
-      "source": "import ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nreadinessSummary=ReadinessExamples.sql(readinessRows, 'select late, count(*) as shipments, avg(slack_hours) as mean_slack from shipments group by late order by late')\nprintln readinessSummary\n",
+      "source": "// DuckDB runs an in-memory SQL query over the prepared data snapshot.\nreadinessSummary = ReadinessExamples.sql(readinessRows, '''\n    select late,\n           count(*) as shipments,\n           avg(slack_hours) as mean_slack\n    from shipments\n    group by late\n    order by late\n''')\n\nreadinessSummary\n",
       "role": "action",
       "enabled": true
     },
@@ -56,7 +66,15 @@
       "id": "57d26143-cc3f-471d-9bef-cff945158bde",
       "kind": "code",
       "title": "GINQ over the shared space",
-      "source": "import ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\nimport ai.badmonkey.agentspaces.api.space.Template\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\ndef urgent = GQ {\n    from shipment in group('readiness').space('shipments').all(Shipment,limit:200)\n    where shipment.slackHours() < 19d\n    orderby shipment.slackHours()\n    select shipment.id(), shipment.utilization(), shipment.slackHours()\n}\nprintln urgent.toList()\n",
+      "source": "// GINQ queries the shared space directly, without using the merged CSV snapshot.\ndef urgent = GQ {\n    from shipment in group('readiness').space('shipments').all(Shipment, limit: 200)\n    where shipment.slackHours() < 19d\n    orderby shipment.slackHours()\n    select shipment.id() as shipmentId,\n           shipment.utilization() as utilization,\n           shipment.slackHours() as slackHours\n}\n\n// Expose the named projection as ordinary maps for the Objects browser.\nurgent.toList().collect { row ->\n    [shipmentId: row['shipmentId'], utilization: row['utilization'], slackHours: row['slackHours']]\n}\n",
+      "role": "action",
+      "enabled": true
+    },
+    {
+      "id": "a84b8767-674b-4faa-8faf-28487e4790e8",
+      "kind": "code",
+      "title": "XChart readiness overview",
+      "source": "// Plot the actual DuckDB summary. The chart stays available beside Result/Objects.\ndef spec = NotebookCharts.plot(\n    'bar', 'Synthetic shipment outcomes',\n    readinessSummary.collect { it.late == 1 ? 'Late' : 'On time' },\n    readinessSummary.collect { it.shipments as int }\n)\nspec.renderer = 'xchart'\nspec\n",
       "role": "action",
       "enabled": true
     },
@@ -64,18 +82,21 @@
       "id": "98e31b4f-84bd-4b9f-95c5-9b60ea8a8d0e",
       "kind": "code",
       "title": "Publish data snapshot and AssetCard",
-      "source": "import ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\nimport ai.badmonkey.agentspaces.api.space.Template\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\nimport com.fasterxml.jackson.databind.ObjectMapper\ndef snapshot=readinessRows.collect{new LinkedHashMap(it)}\ndef json=new ObjectMapper().writeValueAsString(snapshot)\ndef g=group('readiness')\ndef lane=g.space('assets')\nif(lane.readAll(Template.of(Shipment),1).empty) snapshot.each{lane.write(new Shipment(it.shipment_id as String,it.utilization as double,it.distance_km as double,it.slack_hours as double,it.late as int),Lease.of(Duration.ofHours(1)))}\nconsole.manage(g.bind(agent('readiness-data-service'){\n    take(AssetQuery,space:'data-requests',where:['asset=logistics-readiness'],pollTimeout:'200ms',returns:AssetResult){ AssetQuery query ->\n        new AssetResult(query.requestId(),ReadinessExamples.ASSET,json)\n    }\n}))\nconsole.manage(ReadinessExamples.advertise(g){ReadinessExamples.assetCard(g,snapshot.size())})\nprintln 'AssetCard published; query worker active'\n",
-      "role": "worker",
-      "enabled": true
-    },
-    {
-      "id": "a84b8767-674b-4faa-8faf-28487e4790e8",
-      "kind": "code",
-      "title": "XChart readiness overview",
-      "source": "import ai.badmonkey.agentspaces.groovy.console.NotebookCharts\ndef spec=NotebookCharts.plot('bar','Synthetic shipment outcomes',readinessSummary.collect{it.late==1?'Late':'On time'},readinessSummary.collect{it.shipments as int})\nspec.renderer='xchart'\nspec\n",
-      "role": "action",
-      "enabled": true
+      "source": "// Freeze this worker's dataset so later edits do not change an in-flight response.\ndef snapshot = readinessRows.collect { new LinkedHashMap(it) }\ndef json = new ObjectMapper().writeValueAsString(snapshot)\ndef g = group('readiness')\ndef lane = g.space('assets')\ndef lease = Lease.of(Duration.ofHours(1))\n\nif (lane.readAll(Template.of(Shipment), 1).empty) {\n    snapshot.each { row ->\n        lane.write(new Shipment(\n            row.shipment_id as String, row.utilization as double,\n            row.distance_km as double, row.slack_hours as double, row.late as int\n        ), lease)\n    }\n}\n\n// The Publish role stages this provider, then advertises after this whole cell succeeds.\nconsole.publishAsset([\n    name: ReadinessExamples.ASSET, version: 'demo-v2', group: 'readiness',\n    description: 'Synthetic logistics readiness dataset', shape: 'readiness.row.v1',\n    snapshot: snapshot, freshness: 'snapshot', space: 'data-requests',\n    entrySpace: 'assets', entryType: Shipment,\n    requestType: AssetQuery, responseType: AssetResult,\n    reply: { request, rowsJson -> new AssetResult(request.requestId(), ReadinessExamples.ASSET, rowsJson) }\n])\n",
+      "role": "publish",
+      "enabled": true,
+      "publication": {
+        "kind": "asset",
+        "name": "logistics-readiness",
+        "group": "readiness"
+      }
     }
   ],
-  "formatVersion": 1
+  "formatVersion": 1,
+  "publication": {
+    "role": "asset",
+    "name": "logistics-readiness",
+    "publishCell": "98e31b4f-84bd-4b9f-95c5-9b60ea8a8d0e",
+    "version": "demo-v2"
+  }
 }

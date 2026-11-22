@@ -13,7 +13,7 @@ class ProjectFileViewsTest {
     @TempDir Path directory
     Path file(String name,String text){Path path=directory.resolve(name);Files.writeString(path,text);path}
     @Test void routesNotebooksKnownFormatsAndUnknownFiles(){
-        ['x.groovy':'notebook','x.agconsole.json':'notebook','x.CSV':'table','x.tsv':'table','x.json':'json','x.java':'source','x.clj':'source','x.md':'markdown','x.PNG':'image','x.pdf':'system','x.bin':'system'].each{name,kind->assertThat(ProjectFileViews.kind(directory.resolve(name))).isEqualTo(kind)}
+        ['x.groovy':'notebook','x.agconsole.json':'notebook','x.CSV':'table','x.tsv':'table','x.json':'json','x.java':'source','x.clj':'notebook','x.md':'markdown','x.PNG':'image','x.pdf':'system','x.bin':'system'].each{name,kind->assertThat(ProjectFileViews.kind(directory.resolve(name))).isEqualTo(kind)}
     }
     @Test void csvPreservesQuotedCommasNewlinesUnicodeAndRaggedRows(){
         Map data=ProjectFileViews.load(file('orders.csv','\uFEFFname,qty,notes\r\n"A,B",10,"first\nsecond"\r\n🚚,2\r\nextra,3,note,tail\r\n'))

@@ -29,10 +29,15 @@ class CollaborationPanel implements AutoCloseable {
     final Set<WorkspaceWindow> ownerPeersPrepared=new LinkedHashSet<>()
     final Set<String> handledEdits=new LinkedHashSet<>()
     boolean applyingRemote
+    WorkspaceWindow cachedPublisher
+    long cachedRevision=-1
+    Map cachedDocument
+    List cachedNetworkKey=[]
     WorkspaceWindow publishedPage
     List<Map> sources=[]
     Map snapshot=[:]
     final Set<String> seenMessages=new LinkedHashSet<>()
+    String renderedChatKey=''
     boolean chatInitialized
     JTabbedPane shareModes
     JDialog shareDialog
@@ -157,7 +162,13 @@ class CollaborationPanel implements AutoCloseable {
         def current=session;def publisher=publishedPage;Map doc;String selected='',running=''
         if(publisher!=null&&window.notebooks.contains(publisher))prepareOwnerPeer(publisher)
         if(publishedPage&&!window.notebooks.contains(publishedPage)){publishedPage=null;liveStatus.text='Not sharing a local notebook';execute{current.unpublish()}}
-        if(publishedPage){doc=publishedPage.copyDocument();selected=publishedPage.selectedBlock?:'';running=publishedPage.kernel.evaluatingBlock?:''}
+        boolean unchanged=publishedPage!=null&&cachedPublisher?.is(publishedPage)&&cachedRevision==publishedPage.revision
+        if(publishedPage){
+            if(!unchanged){cachedDocument=publishedPage.copyDocument();cachedPublisher=publishedPage;cachedRevision=publishedPage.revision}
+            doc=cachedDocument;selected=publishedPage.selectedBlock?:'';running=publishedPage.kernel.evaluatingBlock?:''
+        }
+        List networkKey=publisher==null ? [] : [connectionEpoch,doc?.id,publisher.kernel.generation,publisher.kernel.runtime?.identity()?.peerId()?.value(),doc?.session?.defaultGroup]
+        boolean refreshNetwork=networkKey!=cachedNetworkKey||current.networkHandle==null
         window.notebooks.findAll{it.sharedLink!=null}.each{submitShared(it)}
         Map location=EditorPresenceView.location(window.active(),publishedPage,current)
         String color=editorColor.selectedItem as String
@@ -165,8 +176,8 @@ class CollaborationPanel implements AutoCloseable {
         execute{try{
             current.editorLocation(location,color)
             if(doc){try{
-                current.publish(doc,selected,running)
-                if(publisher?.kernel?.runtime!=null){Map connection=publisher.kernel instanceof IsolatedSession?publisher.kernel.request('notebookNetwork',[defaultGroup:doc.session.defaultGroup?:'']).get(8,TimeUnit.SECONDS) as Map:NotebookNetworks.describe(publisher.kernel.runtime,doc.session.defaultGroup as String);current.network(doc.id as String,connection)}
+                current.publish(doc,selected,running,unchanged)
+                if(refreshNetwork&&publisher?.kernel?.runtime!=null){Map connection=publisher.kernel instanceof IsolatedSession?publisher.kernel.request('notebookNetwork',[defaultGroup:doc.session.defaultGroup?:'']).get(8,TimeUnit.SECONDS) as Map:NotebookNetworks.describe(publisher.kernel.runtime,doc.session.defaultGroup as String);current.network(doc.id as String,connection);cachedNetworkKey=networkKey}
                 publicationFailure=''
                 WorkspaceWindow.later{if(session?.is(current))liveStatus.text='Live: '+doc.title+' · '+doc.blocks.size()+' cells · unsaved edits included'}
             }catch(Exception e){
@@ -185,13 +196,22 @@ class CollaborationPanel implements AutoCloseable {
         snapshot=next
         boolean incoming=(next.chat?:[]).any{!seenMessages.contains(it.id as String)&&!it.issuer.startsWith(next.peer+'/')}
         seenMessages.clear();seenMessages.addAll((next.chat?:[]).collect{it.id as String})
-        if(chatInitialized&&incoming&&(window.rightViews.selectedIndex!=1||!window.rightViews.showing))popChat()
+        if(chatInitialized&&incoming&&(window.rightViews.selectedIndex!=2||!window.rightViews.showing))popChat()
         chatInitialized=true
-        String text=(next.chat?:[]).collect{m->String stamp=java.time.Instant.ofEpochMilli(m.sent as long).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withNano(0).toString();"${stamp}  ${m.nickname} [${m.issuer.take(10)}]\n${m.text}\n"}.join('\n')
-        chatViews.each{view->if(view.text!=text){boolean bottom=view.caretPosition>=view.document.length-1;view.text=text;if(bottom)view.caretPosition=view.document.length}}
+        String chatKey=(next.chat?:[]).collect{it.issuer+'/'+it.id}.join('|')
+        if(chatKey!=renderedChatKey){
+            renderedChatKey=chatKey
+            String text=(next.chat?:[]).collect{m->String stamp=java.time.Instant.ofEpochMilli(m.sent as long).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withNano(0).toString();"${stamp}  ${m.nickname} [${m.issuer.take(10)}]\n${m.text}\n"}.join('\n')
+            chatViews.each{view->if(view.text!=text){boolean bottom=view.caretPosition>=view.document.length-1;view.text=text;if(bottom)view.caretPosition=view.document.length}}
+        }
         String key=shared.selectedIndex>=0&&shared.selectedIndex<sources.size()?sources[shared.selectedIndex].issuer+'/'+sources[shared.selectedIndex].document.id:null
-        sources=next.notebooks?:[];sharedModel.clear()
-        sources.eachWithIndex{row,i->def presence=(next.presence?:[]).find{it.issuer==row.issuer&&it.notebook==row.document.id};sharedModel.addElement(row.document.title+' · '+(presence?.nickname?:row.issuer.take(10)));if(key==row.issuer+'/'+row.document.id)shared.selectedIndex=i}
+        sources=next.notebooks?:[]
+        List<String> labels=sources.collect{row->def presence=(next.presence?:[]).find{it.issuer==row.issuer&&it.notebook==row.document.id};row.document.title+' · '+(presence?.nickname?:row.issuer.take(10))}
+        List<String> before=(0..<sharedModel.size()).collect{sharedModel.get(it)}
+        if(before!=labels){
+            sharedModel.clear();labels.each{sharedModel.addElement(it)}
+            int index=sources.findIndexOf{key==it.issuer+'/'+it.document.id};if(index>=0)shared.selectedIndex=index
+        }
         if(shared.selectedIndex<0&&!sources.empty)shared.selectedIndex=0
         state.text='Connected as '+session.nickname+' · '+sources.size()+' shared notebook(s)'
         reconcileEditors(next)
@@ -278,26 +298,35 @@ class CollaborationPanel implements AutoCloseable {
         Map next=CollaborationSession.sourceOnly(document);next.session=page.document.session
         Map layout=new LinkedHashMap(page.document.layout);layout.mode=next.layout.mode;next.layout=layout
         applyingRemote=true
-        try{page.document=next;page.dirty();page.rebuild()}finally{applyingRemote=false}
+        try{page.reconcileDocument(next)}finally{applyingRemote=false}
         WorkspaceWindow.later{
             if(!window.notebooks.contains(page))return
             SwingUtilities.getWindowAncestor(page.stack)?.validate()
             def editor=page.cards[selected]?.editor?.textEditor
-            if(editor!=null){editor.caretPosition=Math.min(caret,editor.document.length);if(focused&&window.active()?.is(page))editor.requestFocusInWindow()}
+            if(editor!=null&&focused&&window.active()?.is(page))editor.requestFocusInWindow()
             if(viewport!=null&&position!=null)viewport.viewPosition=position
         }
     }
-    void editorClosed(WorkspaceWindow page){ownerPeersPrepared.remove(page);if(page.sharedLink!=null)clearPending(page)}
+    void clearPublicationCache(){cachedPublisher=null;cachedDocument=null;cachedRevision=-1;cachedNetworkKey=[]}
+    void editorClosed(WorkspaceWindow page){if(cachedPublisher?.is(page))clearPublicationCache();ownerPeersPrepared.remove(page);if(page.sharedLink!=null)clearPending(page)}
     void clearPending(WorkspaceWindow page){
         Map link=page.sharedLink;String request=link.pending?.request;link.pending=null
         def current=session;if(request&&current)execute{current.finishEdit(request)}
+    }
+    Map sharedDraft(WorkspaceWindow page){
+        Map link=page.sharedLink
+        if(link.draftRevision!=page.revision){
+            link.draft=CollaborationSession.sourceOnly(page.copyDocument())
+            link.draftHash=CollaborationSession.documentHash(link.draft as Map);link.draftRevision=page.revision
+        }
+        [document:link.draft,hash:link.draftHash]
     }
     void submitShared(WorkspaceWindow page){
         Map link=page.sharedLink
         if(link.pending||link.conflict)return
         if(link.group!=session.group){link.status.text='Different share session · draft retained';return}
         if(!sources.any{it.issuer==link.owner&&it.document.id==page.document.id}){link.status.text='Waiting for owner · draft retained';return}
-        Map doc=CollaborationSession.sourceOnly(page.copyDocument());String hash=CollaborationSession.documentHash(doc)
+        Map draft=sharedDraft(page);Map doc=draft.document;String hash=draft.hash
         if(hash==link.baseHash)return
         String base=link.baseHash
         Map pending=[request:null,hash:hash,sent:System.currentTimeMillis()];link.pending=pending;link.status.text='Sending unsaved edits to owner…'
@@ -324,7 +353,7 @@ class CollaborationPanel implements AutoCloseable {
             if(pending&&System.currentTimeMillis()-(pending.sent as long)>35000){clearPending(page);link.conflict=true;link.status.text='Owner did not accept in time · draft retained';return}
             if(!remote){link.status.text='Waiting for owner · draft retained';return}
             if(link.conflict)return
-            String localHash=CollaborationSession.documentHash(page.copyDocument())
+            String localHash=sharedDraft(page).hash
             if(remote.hash==localHash){link.baseHash=remote.hash;clearPending(page);link.status.text='Shared editor · synchronized';return}
             if(pending&&remote.hash==pending.hash){link.baseHash=remote.hash;clearPending(page);link.status.text='Shared editor · sending newer edits…';sourceChanges.restart();return}
             if(pending&&decision?.status=='accepted'&&remote.hash!=link.baseHash&&localHash==pending.hash){applySource(page,remote.document);link.baseHash=remote.hash;clearPending(page);link.status.text='Shared editor · synchronized';return}
@@ -406,12 +435,13 @@ class CollaborationPanel implements AutoCloseable {
         dialog.addWindowListener(new WindowAdapter(){@Override void windowClosed(WindowEvent e){chatWindows.remove(dialog);chatViews.remove(view)}});dialog.visible=true
     }
     void leave(){
+        clearPublicationCache()
         connectionEpoch++
-        def previous=session;session=null;publishedPage=null;snapshot=[:];chatInitialized=false;seenMessages.clear();sources=[];sharedModel.clear();chatViews.each{it.text=''};beaconUrl.text='';liveStatus.text='Not sharing a local notebook';state.text='No share session';audience.text=' ';shareStatus.text='Left share. Members may retain previously received source and chat.';handledEdits.clear();window.notebooks.findAll{it.sharedLink!=null}.each{it.sharedLink.status.text='Disconnected · draft retained';it.sharedLink.pending=null}
+        def previous=session;session=null;publishedPage=null;snapshot=[:];renderedChatKey='';chatInitialized=false;seenMessages.clear();sources=[];sharedModel.clear();chatViews.each{it.text=''};beaconUrl.text='';liveStatus.text='Not sharing a local notebook';state.text='No share session';audience.text=' ';shareStatus.text='Left share. Members may retain previously received source and chat.';handledEdits.clear();window.notebooks.findAll{it.sharedLink!=null}.each{it.sharedLink.status.text='Disconnected · draft retained';it.sharedLink.pending=null}
         window.notebooks.each{EditorPresenceView.render(it,[],previous?.runtime?.identity()?.peerId()?.value()?:'',it.sharedLink?.owner as String)}
         if(previous)execute{previous.close()}
         window.activate()
     }
     void execute(Closure action){if(closed)return;executor.submit{try{action.call()}catch(Throwable e){ConsoleLog.error('Share operation failed',e);WorkspaceWindow.later{if(!closed){state.text=e.message;shareStatus.text=e.message}}}}}
-    @Override void close(){if(closed)return;closed=true;connectionEpoch++;timer.stop();sourceChanges.stop();shareDialog?.dispose();chatWindows.toList().each{it.dispose()};def previous=session;session=null;executor.submit{previous?.close()};executor.shutdown()}
+    @Override void close(){if(closed)return;closed=true;clearPublicationCache();connectionEpoch++;timer.stop();sourceChanges.stop();shareDialog?.dispose();chatWindows.toList().each{it.dispose()};def previous=session;session=null;executor.submit{previous?.close()};executor.shutdown()}
 }

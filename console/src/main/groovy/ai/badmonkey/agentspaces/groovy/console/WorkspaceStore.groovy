@@ -55,7 +55,8 @@ class WorkspaceStore {
             } else if (!(b.source instanceof String) || b.source.getBytes('UTF-8').length > 262144) {
                 throw new IllegalArgumentException("blocks[$i].source: maximum 256 KiB")
             }
-            if (b.kind == 'code' && !(b.role in ['setup','action','worker'])) throw new IllegalArgumentException("blocks[$i].role: invalid")
+            if(b.language!=null&&!(b.language in ['groovy','clojure']))throw new IllegalArgumentException('Unsupported cell language')
+            if (b.kind == 'code' && !(b.role in ['setup','action','worker','publish'])) throw new IllegalArgumentException("blocks[$i].role: invalid")
         }
         // Whitelist session fields. Credentials must stay in a separately chosen runtime file.
         if (doc.session.keySet().any { !(it in ['configRef','defaultGroup']) })

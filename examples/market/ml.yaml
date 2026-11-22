@@ -1,0 +1,20 @@
+agentspaces:
+  bind: 127.0.0.1:7863
+  tick-millis: 200
+  security:
+    profile: dev-local
+  groups:
+    - name: market
+      founding: synthetic-clojure-market-v1
+      seeds: ['127.0.0.1:7861']
+      spaces:
+        - name: bars
+          settle-window-millis: 100
+        - name: features
+          settle-window-millis: 100
+        - name: evaluation
+          settle-window-millis: 100
+        - name: data-requests
+          settle-window-millis: 100
+        - name: models
+          settle-window-millis: 100

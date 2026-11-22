@@ -114,6 +114,7 @@ def main():
     launcher = image / ('Contents/MacOS/' + app_name if system == 'Darwin' else app_name + '.exe' if system == 'Windows' else 'bin/' + app_name)
     if args.smoke_test:
         run([launcher, '--help'], timeout=30)
+        run([launcher, '--check-editor'], timeout=30)
         run([launcher, '--check-worker'], timeout=45)
         run([launcher, '--check-share'], timeout=45)
     archive = dest / f'AgentSpacesGroovy-{version}-{system.lower()}-{platform.machine()}.zip'
@@ -126,8 +127,9 @@ def main():
         zipped.write(root / 'LICENSE', 'LICENSE')
         zipped.write(root / 'NOTICE', 'NOTICE')
         zipped.write(console / 'THIRD-PARTY-ML.md', 'THIRD-PARTY-ML.md')
+        zipped.write(console / 'THIRD-PARTY-UI.md', 'THIRD-PARTY-UI.md')
         for dependency in paths:
-            if dependency.name.startswith(('tribuo-', 'olcut-', 'protobuf-java-')):
+            if dependency.name.startswith(('tribuo-', 'olcut-', 'protobuf-java-', 'rsyntaxtextarea-', 'flatlaf-')):
                 with zipfile.ZipFile(dependency) as vendor:
                     for member in vendor.namelist():
                         if member.upper().startswith('META-INF/') and member.upper().split('/')[-1].startswith(('LICENSE', 'NOTICE')):

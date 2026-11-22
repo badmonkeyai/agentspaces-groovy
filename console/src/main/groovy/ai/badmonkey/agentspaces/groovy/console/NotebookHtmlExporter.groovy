@@ -7,7 +7,7 @@ class NotebookHtmlExporter {
     static String esc(Object value){MarkdownView.escape(value==null?'':String.valueOf(value))}
     static String pre(Object value,String cls='output'){'<pre class="'+cls+'">'+esc(value)+'</pre>'}
     static String pretty(Object value){WorkspaceStore.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(value)}
-    static String markdown(String source){String full=MarkdownView.html(source);full.substring(full.indexOf('<body>')+6,full.lastIndexOf('</body>'))}
+    static String markdown(String source,String base=null){String full=MarkdownView.html(source,base?java.nio.file.Path.of(base):null,true);full.substring(full.indexOf('<body>')+6,full.lastIndexOf('</body>'))}
     String export(Map snapshot){
         Map doc=snapshot.document
         Map display=snapshot.display?:[:]
@@ -24,7 +24,7 @@ class NotebookHtmlExporter {
             html.append('<section class="cell ').append(esc(block.kind)).append('" id="cell-').append(i).append('"><div class="cell-head"><span class="cell-number">').append(String.format('%02d',i+1)).append('</span><h2>').append(esc(block.title)).append('</h2><span class="badge">').append(esc(block.kind)).append('</span><span class="status">').append(esc(status)).append('</span></div>')
             if(!block.enabled)html.append('<p class="notice">This cell was disabled.</p>')
             if(block.kind=='code'){
-                html.append('<div class="code-label">GROOVY</div><pre class="source"><code>').append(GroovyHighlight.html(block.source?:'')).append('</code></pre>')
+                html.append('<div class="code-label">').append(block.language=='clojure'?'CLOJURE':'GROOVY').append('</div><pre class="source"><code>').append(block.language=='clojure'?esc(block.source?:''):GroovyHighlight.html(block.source?:'')).append('</code></pre>')
                 if(run.source && run.source!=block.source)html.append('<p class="notice">Source changed after its last run. Output below belongs to the earlier source.</p><details><summary>Source used for last run</summary><pre class="source"><code>').append(GroovyHighlight.html(run.source as String)).append('</code></pre></details>')
                 String output=display.outputs?.get(block.id)?:''
                 if(output)html.append('<div class="output-label">CAPTURED OUTPUT</div>').append(pre(output))
@@ -32,11 +32,12 @@ class NotebookHtmlExporter {
                 if(run.containsKey('result')&&run.result!=null)html.append('<details open><summary>Result</summary>').append(value(run.result)).append('</details>')
                 if(run.error)html.append('<div class="error">').append(pre(run.error)).append('</div>')
                 if(run.sourceHash)html.append('<details><summary>Run metadata</summary>').append(pre(pretty(run.findAll{k,v->!(k in ['result','source','error'])}))).append('</details>')
-            }else if(block.kind=='markdown')html.append('<div class="prose">').append(markdown(block.source?:'')).append('</div>')
+            }else if(block.kind=='markdown')html.append('<div class="prose">').append(markdown(block.source?:'',snapshot.markdownBase as String)).append('</div>')
             else if(block.kind=='inspector')html.append(pre(pretty(block.query))).append(pre(display.inspectors?.get(block.id)?:'Inspector has no captured output.'))
             else html.append(pre(block.source?:''))
             html.append('</section>')
         }
+        if(snapshot.publications)html.append('<section class="cell"><h2>Publications</h2>').append(value(snapshot.publications)).append('</section>')
         html.append('<section class="cell" id="state"><div class="eyebrow">LOCAL PEER STATE</div><h2>Shared spaces</h2><p class="muted">').append(esc(snapshot.observation)).append(' Each type/space view contains up to 200 readable entries; taken, expired, or undecodable values can be absent.</p>')
         if(snapshot.peer)html.append('<details><summary>Peer, joined groups, members and advertisements</summary>').append(pre(pretty(snapshot.peer))).append('</details>')
         if(!snapshot.spaces)html.append('<p>No running peer or registered space types were available.</p>')
@@ -54,6 +55,22 @@ class NotebookHtmlExporter {
         html.append('<details><summary>Display state and capture limits</summary>').append(pre(pretty([display:display.findAll{k,v->!(k in ['outputs','runs','inspectors'])},limits:snapshot.limits,valueBudget:snapshot.valueBudget,generationChanged:snapshot.generationChanged,finishedAt:snapshot.finishedAt]))).append('</details><details><summary>Captured notebook snapshot (JSON)</summary>').append(pre(pretty(snapshot))).append('</details></section>')
         html.append('<footer>AgentSpaces notebook snapshot · Static, self-contained HTML. Source is displayed, never executed. Live runtime objects and private identity material are not serialized. Existing display/history and value bounds apply.</footer></main></body></html>')
         html.toString()
+    }
+    String exportAll(List<Map> snapshots,String title='AgentSpaces project'){
+        if(!snapshots)throw new IllegalArgumentException('Open a notebook before exporting')
+        String first=export(snapshots[0])
+        String head=first.substring(0,first.indexOf('<body>'))
+        head=head.replace('<title>'+esc(snapshots[0].document.title)+' · AgentSpaces Notebook</title>','<title>'+esc(title)+'</title>')
+        StringBuilder html=new StringBuilder(head+'<body><aside class="rail"><div class="brand">AgentSpaces project</div><nav>')
+        snapshots.eachWithIndex{snapshot,i->html.append('<a href="#chapter-').append(i).append('">').append(i+1).append(' · ').append(esc(snapshot.document.title)).append('</a>')}
+        html.append('</nav></aside><main><h1>').append(esc(title)).append('</h1>')
+        snapshots.eachWithIndex{snapshot,i->
+            String page=export(snapshot)
+            String content=page.substring(page.indexOf('<main>')+6,page.lastIndexOf('</main>'))
+            content=content.replaceAll('id="([^"]+)"', 'id="chapter-'+i+'-$1"').replaceAll('href="#([^"]+)"','href="#chapter-'+i+'-$1"')
+            html.append('<article id="chapter-').append(i).append('" style="break-before:page"><div class="eyebrow">CHAPTER ').append(i+1).append('</div>').append(content).append('</article>')
+        }
+        html.append('</main></body></html>').toString()
     }
     static String value(Object data){
         if(data instanceof List && data && data.every{it instanceof Map}){

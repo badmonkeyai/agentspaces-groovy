@@ -32,7 +32,14 @@ class CollaborationDesktopTest {
                 Map doc=WorkspaceStore.empty();doc.blocks[0].source="// comment\ndef value = 'hello' + 42"
                 window=new NotebookWindow(doc)
                 def editor=window.active().cards[doc.blocks[0].id].editor.textEditor
-                def style={int offset->StyleConstants.getForeground(editor.styledDocument.getCharacterElement(offset).attributes)}
+                def style={int offset->
+                    if(editor instanceof org.fife.ui.rsyntaxtextarea.RSyntaxTextArea){
+                        def token=editor.getTokenListForLine(editor.getLineOfOffset(offset))
+                        while(token!=null&&!token.containsPosition(offset))token=token.nextToken
+                        return editor.getForegroundForToken(token)
+                    }
+                    StyleConstants.getForeground(editor.styledDocument.getCharacterElement(offset).attributes)
+                }
                 assertThat(style(2)).isNotEqualTo(style(doc.blocks[0].source.indexOf('hello')))
                 assertThat(style(doc.blocks[0].source.indexOf('def'))).isEqualTo(new java.awt.Color(0x6B34A0))
                 assertThat(style(doc.blocks[0].source.indexOf('hello'))).isEqualTo(new java.awt.Color(0x9B3C18))
@@ -99,7 +106,7 @@ class CollaborationDesktopTest {
                 };visible
             }
             SwingUtilities.invokeAndWait{
-                window.showChat();assertThat(window.rightViews.selectedIndex).isEqualTo(1)
+                window.showChat();assertThat(window.rightViews.selectedIndex).isEqualTo(2)
                 window.collaboration.popChat();assertThat(window.collaboration.chatWindows*.showing).contains(true)
                 assertThat(window.collaboration.beaconUrl.text).contains('/.well-known/agentspaces/beacon.json')
                 def picture=new java.awt.image.BufferedImage(window.frame.width,window.frame.height,java.awt.image.BufferedImage.TYPE_INT_RGB)

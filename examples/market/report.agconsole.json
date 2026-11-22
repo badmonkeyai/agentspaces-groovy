@@ -1,0 +1,87 @@
+{
+  "formatVersion": 1,
+  "id": "673fae45-e159-4809-8df9-1ef7c91e4462",
+  "title": "Clojure market · report",
+  "session": {
+    "defaultGroup": "market",
+    "configRef": "report.yaml"
+  },
+  "layout": {
+    "mode": "stack",
+    "language": "clojure",
+    "browser": {
+      "group": "market",
+      "space": "data-requests",
+      "type": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$AssetResult"
+    },
+    "spaceTypes": {
+      "bars": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Bar",
+      "features": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Feature",
+      "evaluation": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Evaluation",
+      "data-requests": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$AssetResult",
+      "models": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$PredictionResult"
+    },
+    "serve": {
+      "waitFor": [
+        {
+          "asset": "synthetic-market-features"
+        },
+        {
+          "model": "market-direction-cart"
+        }
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "id": "56fabd04-6fe1-43b3-a110-0fd722ad00fe",
+      "kind": "markdown",
+      "title": "Compose published cards",
+      "source": "# Market watchlist: compose services, not notebooks\nRun Operations → Data → ML → **Report** and keep the two provider Publish cells active.\nThis fourth Clojure peer discovers Data's AssetCard, requests its 90 feature rows, selects\nthe latest feature day for each fictional symbol, and asks the advertised ModelCard to\nclassify each one. It combines those remote replies into a three-symbol watchlist,\nclient latency metrics, an XChart, and an HTML snapshot published as an AppCard.\n\nNo local model is trained and no direct `features`/`evaluation` reads are used.\nThe target `up` never enters the request. This latest-day inference report is not an\nout-of-sample evaluation or a trading strategy: the training notebook measures a weak\nsynthetic model against its baseline. Predictions are labels, not confidence scores.\n\nAll imports live in setup. A missing provider or reply returns **not ready**; rerun assembly,\nthen chart and Publish. Each read-only request has a three-second response wait and\n30-second lease; retries send fresh IDs and do not cancel earlier requests. No partial\nreport is published. Reports are snapshots: rerun assembly and Publish to replace one.\nThe AppCard serves HTML on a random loopback port; its URL is local to this machine.\n",
+      "enabled": true,
+      "role": "action"
+    },
+    {
+      "id": "67531d89-39a5-4623-8766-613ecfaf341a",
+      "kind": "code",
+      "title": "Imports and report contracts",
+      "source": ";; All imports and definitions needed by this independent consumer peer.\n(import '(java.time Duration Instant) '(java.util UUID))\n(import '(java.util.function Predicate))\n(import '(ai.badmonkey.agentspaces.api.ad AssetCard ModelCard))\n(import '(ai.badmonkey.agentspaces.groovy.console NotebookCharts MarketServices))\n(import '(ai.badmonkey.agentspaces.groovy.console.market\n          MarketProtocol$AssetQuery MarketProtocol$AssetResult\n          MarketProtocol$PredictionRequest MarketProtocol$PredictionResult))\n(import '(com.fasterxml.jackson.databind ObjectMapper))\n(require '[clojure.string :as str])\n(doseq [wire [MarketProtocol$AssetQuery MarketProtocol$AssetResult\n              MarketProtocol$PredictionRequest MarketProtocol$PredictionResult]]\n  (.register console wire))\n(def g (aspace-group \"market\"))\n(def report-rows nil)\n(def report-summary nil)\n(def report-html nil)\n(def report-chart nil)\n(defn esc [value] (str/escape (str value) {\\& \"&amp;\" \\< \"&lt;\" \\> \"&gt;\" \\\" \"&quot;\"}))\n{:status \"report client ready\"}\n",
+      "enabled": true,
+      "role": "setup",
+      "language": "clojure"
+    },
+    {
+      "id": "8ee84c05-6043-4494-96a1-32b8a88757a3",
+      "kind": "code",
+      "title": "Discover cards and assemble the report",
+      "source": ";; Remove prior output before retrying: later cells cannot publish partial results.\n(def report-rows nil)\n(def report-summary nil)\n(def report-html nil)\n(def report-chart nil)\n(let [asset (MarketServices/findAsset g)\n      model (MarketServices/findModel g)]\n  (if-not (and asset model)\n    {:status \"not ready\" :asset-available (boolean asset) :model-available (boolean model)\n     :next \"Run Data and ML through Publish, wait for discovery, then retry.\"}\n    (do\n      (assert (= (.get (.access asset) \"requestType\") (.getName MarketProtocol$AssetQuery)))\n      (assert (= (.get (.access asset) \"responseType\") (.getName MarketProtocol$AssetResult)))\n      (assert (= (.get (.limits model) \"requestType\") (.getName MarketProtocol$PredictionRequest)))\n      (assert (= (.get (.limits model) \"responseType\") (.getName MarketProtocol$PredictionResult)))\n      (let [started (System/nanoTime)\n            query (MarketProtocol$AssetQuery. (str (UUID/randomUUID)) (.asset asset))\n            snapshot (.orElse (.request console \"market\" asset query MarketProtocol$AssetResult (Duration/ofSeconds 3)) nil)]\n        (if-not snapshot\n          {:status \"not ready\" :next \"Data reply pending; keep the publisher active and retry.\"}\n          (do\n            (assert (= (.asset snapshot) (.asset asset)))\n            (assert (= (.requestId snapshot) (.requestId query)))\n            (let [rows (mapv (fn [row] (into {} (map (fn [[k v]] [(keyword k) v]) row)))\n                             (.readValue (ObjectMapper.) (.rowsJson snapshot) java.util.List))\n                  _ (assert (= 90 (count rows)))\n                  ;; Last feature day per symbol; never select based on the known up target.\n                  latest (sort-by :symbol (map #(last (sort-by :day %)) (vals (group-by :symbol rows))))\n                  scored (mapv (fn [row]\n                    (let [request (MarketProtocol$PredictionRequest. (str (UUID/randomUUID)) (.name model)\n                                      (double (:momentum row)) (double (:volatility row)) (double (:volumeRatio row)))\n                          call-started (System/nanoTime)\n                          answer (.orElse (.request console \"market\" model request MarketProtocol$PredictionResult (Duration/ofSeconds 3)) nil)]\n                      (when answer\n                        (assert (= (.requestId answer) (.requestId request)))\n                        (assert (= (.model answer) (.name model)))\n                        (assert (contains? #{0 1} (.up answer)))\n                        {:symbol (:symbol row) :day (:day row) :momentum (:momentum row)\n                         :volatility (:volatility row) :volumeRatio (:volumeRatio row)\n                         :up (.up answer) :label (.label answer)\n                         :latencyMs (/ (- (System/nanoTime) call-started) 1000000.0)}))) latest)]\n              (if (some nil? scored)\n                {:status \"not ready\" :next \"ML reply pending; retry. No partial report was published.\"}\n                (do\n                  (assert (= 3 (count scored)))\n                  (def report-rows scored)\n                  (def report-summary {:generatedAt (str (Instant/now))\n                    :asset (.id asset) :assetIssuer (.value (.issuer asset))\n                    :model (.id model) :modelIssuer (.value (.issuer model)) :modelVersion (.version model) :publishedModelEvaluation (.evals model)\n                    :sourceRows (count rows) :symbols (count scored)\n                    :predictedUp (count (filter #(= 1 (:up %)) scored))\n                    :elapsedMs (/ (- (System/nanoTime) started) 1000000.0)\n                    :limitation \"Latest-day synthetic inference, not holdout metrics or investment advice\"})\n                  {:status \"ready\" :summary report-summary :watchlist report-rows})))))))))\n",
+      "enabled": true,
+      "role": "action",
+      "language": "clojure"
+    },
+    {
+      "id": "a7433ac7-76b9-49b8-a6c9-08714c0dcd57",
+      "kind": "code",
+      "title": "Chart the composed result",
+      "source": ";; Momentum gives a useful chart even when the model predicts DOWN for all symbols.\n;; The watchlist table contains the actual remote labels; neither quantity is confidence.\n(if report-rows\n  (let [spec (NotebookCharts/plot \"bar\" \"Latest watchlist: trailing five-day momentum\"\n               (mapv :symbol report-rows) (mapv :momentum report-rows))]\n    (.put spec \"renderer\" \"xchart\")\n    (.put spec \"yAxisTitle\" \"Trailing return (fraction)\")\n    (def report-chart spec)\n    spec)\n  {:status \"not ready\" :next \"Assemble the watchlist first.\"})\n",
+      "enabled": true,
+      "role": "action",
+      "language": "clojure"
+    },
+    {
+      "id": "8e9bec33-77ab-4c20-9d16-3e8a587ab12e",
+      "kind": "code",
+      "title": "Publish the report as an AppCard",
+      "source": "(if report-rows\n  (let [body (apply str (for [row report-rows]\n               (str \"<tr>\" (apply str (map #(str \"<td>\" (esc %) \"</td>\")\n                 [(:symbol row) (:day row) (:momentum row) (:volatility row) (:label row)])) \"</tr>\")))]\n    (def report-html\n      (str \"<!doctype html><html><head><meta charset='utf-8'><title>Market watchlist</title>\"\n           \"<style>body{font:16px system-ui;max-width:1050px;margin:48px auto;color:#203d35}table{border-collapse:collapse;width:100%}td,th{padding:12px;border-bottom:1px solid #ddd;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f5f0;padding:20px}</style></head><body>\"\n           \"<h1>Coordinated market watchlist</h1><p>Three fictional symbols, one asset service, one model service.</p>\"\n           \"<table><tr><th>Symbol</th><th>Feature day</th><th>Momentum</th><th>Volatility</th><th>Prediction</th></tr>\"\n           body \"</table>\" (when report-chart\n             (str \"<img alt='Watchlist trailing momentum' style='max-width:100%' src='data:image/png;base64,\"\n                  (.encodeToString (java.util.Base64/getEncoder) (NotebookCharts/png report-chart)) \"'>\"))\n           \"<h2>Service provenance and client metrics</h2><pre>\" (esc (pr-str report-summary))\n           \"</pre><p>Synthetic labels, not confidence scores, a backtest or investment advice.</p></body></html>\"))\n    (.publishApp console {\"name\" \"market-watchlist\" \"version\" \"demo-v1\" \"group\" \"market\" \"html\" report-html}))\n  {:status \"not ready\" :next \"Assemble the watchlist first; no partial report will be published.\"})\n",
+      "enabled": true,
+      "role": "publish",
+      "language": "clojure"
+    }
+  ],
+  "publication": {
+    "role": "app",
+    "name": "market-watchlist",
+    "version": "demo-v1",
+    "publishCell": "8e9bec33-77ab-4c20-9d16-3e8a587ab12e"
+  }
+}

@@ -1,0 +1,20 @@
+agentspaces:
+  bind: 127.0.0.1:7764
+  tick-millis: 200
+  security:
+    profile: dev-local
+  groups:
+    - name: readiness
+      founding: logistics-readiness-demo-v1
+      seeds: ['127.0.0.1:7761']
+      spaces:
+        - name: shipments
+          settle-window-millis: 100
+        - name: data-requests
+          settle-window-millis: 100
+        - name: assets
+          settle-window-millis: 100
+        - name: models
+          settle-window-millis: 100
+        - name: model-evaluation
+          settle-window-millis: 100

@@ -14,7 +14,7 @@ class ConsoleWorkerMain {
     volatile boolean closing
     long droppedOutput
     Map meta(){
-        Map m=[generation:kernel.generation,schemas:kernel.schemas.names().collect{n->Class c=kernel.schemas.resolve(n);[name:n,fields:c.recordComponents.collect{[name:it.name,type:it.type.name]}]},
+        Map m=[publications:kernel.publications.snapshots(),generation:kernel.generation,schemas:kernel.schemas.names().collect{n->Class c=kernel.schemas.resolve(n);[name:n,fields:c.recordComponents.collect{[name:it.name,type:it.type.name]}]},
                declarations:new LinkedHashMap(kernel.declarations),scopes:kernel.scopes.collectEntries{k,v->[(k):v.size()]},
                unresponsive:kernel.unresponsive,cleanupFailed:kernel.cleanupFailed,bindingNames:[]]
         try{m.bindingNames=kernel.binding.variables.keySet().toList()}catch(Exception ignored){}
@@ -67,6 +67,7 @@ class ConsoleWorkerMain {
     }
     Object handle(String command,Map args){
         switch(command){
+            case 'awaitInputs':return kernel.operation{NotebookServer.awaitInputs(kernel,(args.inputs?:[]) as List);null}
             case 'hello':return [pid:ProcessHandle.current().pid()]
             case 'start':return kernel.start(Path.of(args.path as String),args.group as String).thenApply{observations?.close();observations=new ObservationAdapter(kernel.runtime);null}
             case 'evaluate':return kernel.evaluate(args.block as Map,args.selected as String,(args.firstLine?:1) as int).thenApply{SnapshotValues.freeze(it)}
@@ -87,6 +88,7 @@ class ConsoleWorkerMain {
                 observations.watch(args.group as String,args.space as String,kernel.schemas.resolve(args.type as String))
                 composer.submit(composer.draft(args.group as String,args.space as String,args.type as String,args.payload as String,args.lease as String,args.tags as String))
             }
+            case 'sharedFiles':return FileShareService.list(kernel)
             case 'shareFile':return kernel.operation{if((args.generation as long)!=kernel.generation)throw new IllegalStateException('Peer changed; reopen Add to space');FileShareService.publish(kernel,Path.of(args.project as String),Path.of(args.file as String),args.group as String,args.space as String)}
             case 'notebookNetwork':return NotebookNetworks.describe(kernel.runtime,args.defaultGroup as String)
             case 'awaitNotebookNetwork':return kernel.operation{NotebookNetworks.awaitMembership(kernel.runtime,args.network as Map)}

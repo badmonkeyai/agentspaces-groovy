@@ -41,6 +41,28 @@ class ReadinessExamples {
             }}
         }
     }
+    /** Discovery is eventually consistent; a newly joined peer may not see a live publisher yet. */
+    static Object awaitAvailable(String description,Duration timeout,Closure lookup){
+        if(timeout==null||timeout.isZero()||timeout.isNegative())throw new IllegalArgumentException('Discovery timeout must be positive')
+        long deadline=System.nanoTime()+timeout.toNanos()
+        while(true){
+            def result=lookup.call()
+            if(result!=null)return result
+            long remaining=deadline-System.nanoTime()
+            if(remaining<=0)throw new IllegalStateException('Timed out after '+timeout.toMillis()+' ms waiting for '+description)
+            Thread.sleep(Math.min(100L,Math.max(1L,TimeUnit.NANOSECONDS.toMillis(remaining))))
+        }
+    }
+    static AssetCard awaitAsset(def group,Duration timeout=Duration.ofSeconds(20)){
+        awaitAvailable('AssetCard '+ASSET+'. Run Operations, then run the Data notebook through "Publish data snapshot and AssetCard" and keep that worker active. Confirm both peers use the same readiness group and reachable TCP seeds, then rerun this cell.',timeout){
+            group.discovery().find(AssetCard){it.asset()==ASSET}.find()
+        } as AssetCard
+    }
+    static ModelCard awaitModel(def group,Duration timeout=Duration.ofSeconds(20)){
+        awaitAvailable('ModelCard '+MODEL+'. Run Data, then the Tribuo notebook through "Serve predictions and publish ModelCard" and keep that worker active. Confirm both peers use the same readiness group and reachable TCP seeds, then rerun this cell.',timeout){
+            group.discovery().find(ModelCard){it.name()==MODEL}.find()
+        } as ModelCard
+    }
     static AutoCloseable advertise(def group,Closure<Advertisement> factory){
         def scheduler=Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory())
         Closure publish={group.discovery().publish(new AdvertisementSigner().sign(factory.call(),group.identity()))}

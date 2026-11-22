@@ -47,7 +47,20 @@ class NotebookIcons implements Icon {
                 case 'refresh':g.draw(new Arc2D.Double(4,4,16,16,35,285,Arc2D.OPEN));path(g,[[16,3],[20,7],[21,2]]);break
                 case 'edit':path(g,[[4,16],[16,4],[20,8],[8,20],[3,21],[4,16]]);path(g,[[13,7],[17,11]]);break
                 case 'preview':def p=new Path2D.Double();p.moveTo(2,12);p.curveTo(7,3,17,3,22,12);p.curveTo(17,21,7,21,2,12);g.draw(p);g.draw(new Ellipse2D.Double(9,9,6,6));break
+                case 'print':
+                    g.draw(new Rectangle2D.Double(6,2,12,7));g.draw(new RoundRectangle2D.Double(2,8,20,10,2,2));g.color=NotebookTheme.CARD;g.fill(new Rectangle2D.Double(6,13,12,9));g.color=component.foreground;g.draw(new Rectangle2D.Double(6,13,12,9));path(g,[[9,16],[15,16]]);path(g,[[9,19],[15,19]]);break
+                case 'project':
+                    g.draw(new RoundRectangle2D.Double(3,3,18,18,2,2));g.draw(new Rectangle2D.Double(6,7,4,4));path(g,[[13,8],[18,8]]);g.draw(new Rectangle2D.Double(6,14,4,4));path(g,[[13,15],[18,15]]);break
                 case 'open':path(g,[[3,19],[3,5],[10,5],[12,8],[21,8],[21,11]]);path(g,[[3,20],[7,11],[23,11],[19,20],[3,20]]);break
+                case 'paneLeft':case 'paneRight':case 'paneBottom':
+                    g.draw(new RoundRectangle2D.Double(3,4,18,16,2,2))
+                    if(kind=='paneLeft'){g.draw(new Line2D.Double(9,4,9,20));if(component instanceof AbstractButton&&component.selected)g.fill(new Rectangle2D.Double(4,5,4,14))}
+                    if(kind=='paneRight'){g.draw(new Line2D.Double(15,4,15,20));if(component instanceof AbstractButton&&component.selected)g.fill(new Rectangle2D.Double(16,5,4,14))}
+                    if(kind=='paneBottom'){g.draw(new Line2D.Double(3,14,21,14));if(component instanceof AbstractButton&&component.selected)g.fill(new Rectangle2D.Double(4,15,16,4))};break
+                case 'focus':path(g,[[3,9],[3,3],[9,3]]);path(g,[[15,3],[21,3],[21,9]]);path(g,[[21,15],[21,21],[15,21]]);path(g,[[9,21],[3,21],[3,15]]);break
+                case 'settings':
+                    g.draw(new Ellipse2D.Double(6,6,12,12));g.draw(new Ellipse2D.Double(10,10,4,4))
+                    8.times{i->double a=i*Math.PI/4;path(g,[[12+8*Math.cos(a),12+8*Math.sin(a)],[12+11*Math.cos(a),12+11*Math.sin(a)]])};break
                 case 'close':path(g,[[6,6],[18,18]]);path(g,[[18,6],[6,18]]);break
             }
         }finally{g.dispose()}

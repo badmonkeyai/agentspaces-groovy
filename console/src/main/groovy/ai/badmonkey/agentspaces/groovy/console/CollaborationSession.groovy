@@ -24,6 +24,9 @@ class CollaborationSession implements AutoCloseable {
     final ArrayDeque<EntryHandle> decisions=new ArrayDeque<>()
     EntryHandle networkHandle
     String networkHash=''
+    String presenceKey=''
+    long presenceSent
+    final Map<String,Map> decodedSources=[:]
     String editorFingerprint=''
     long editorSent
     EntryHandle editorPresence
@@ -129,8 +132,9 @@ class CollaborationSession implements AutoCloseable {
         messages.add(chat.write(new Chat(UUID.randomUUID().toString(),nickname,System.currentTimeMillis(),text),Lease.of(Duration.ofMinutes(30))))
         while(messages.size()>200)messages.removeFirst().cancel()
     }
-    synchronized void publish(Map document,String selected='',String running=''){
+    synchronized void publish(Map document,String selected='',String running='',boolean unchanged=false){
         ensureOpen()
+        if(!unchanged||publication.empty){
         String text=WorkspaceStore.JSON.writeValueAsString(sourceOnly(document))
         if(text.getBytes('UTF-8').length>MAX_SOURCE)throw new IllegalArgumentException('Sharing supports notebooks up to 256 KiB of source')
         String hash=digest(text)
@@ -143,8 +147,12 @@ class CollaborationSession implements AutoCloseable {
             catch(Throwable e){next.each{it.cancel()};throw e}
             publication.each{it.cancel()};publication.clear();publication.addAll(next);publishedHash=hash
         }
-        presence?.cancel()
-        presence=notebooks.write(new Presence(document.id as String,nickname,selected?:'',running?:'',System.currentTimeMillis()),Lease.of(Duration.ofSeconds(20)))
+        }
+        String key=[document.id,selected,running].toString()
+        if(key!=presenceKey||System.currentTimeMillis()-presenceSent>=2000){
+            presence?.cancel();presenceKey=key;presenceSent=System.currentTimeMillis()
+            presence=notebooks.write(new Presence(document.id as String,nickname,selected?:'',running?:'',presenceSent),Lease.of(Duration.ofSeconds(20)))
+        }
         if(System.currentTimeMillis()-lastRenew>20000){publication.each{it.renew(Duration.ofSeconds(90))};networkHandle?.renew(Duration.ofSeconds(90));lastRenew=System.currentTimeMillis()}
     }
     synchronized void editorLocation(Map location, String color) {
@@ -205,7 +213,7 @@ class CollaborationSession implements AutoCloseable {
             }catch(Exception ignored){}
         };result.take(20)
     }
-    synchronized void unpublish(){networkHandle?.cancel();networkHandle=null;networkHash='';publication.each{it.cancel()};publication.clear();presence?.cancel();presence=null;publishedHash=''}
+    synchronized void unpublish(){networkHandle?.cancel();networkHandle=null;networkHash='';publication.each{it.cancel()};publication.clear();presence?.cancel();presence=null;presenceKey='';publishedHash=''}
     synchronized Map poll(){
         ensureOpen()
         def chats=chat.readAllIssued(Template.of(Chat),200).findAll{row->def m=row.entry();m.id()!=null&&m.nickname()!=null&&m.text()!=null}.collect{issued->def m=issued.entry();[id:m.id(),issuer:issued.issuer().toString(),nickname:m.nickname().take(40),sent:m.sent(),text:m.text().take(4000)]}.sort{a,b->a.sent<=>b.sent?:a.id<=>b.id}
@@ -217,13 +225,17 @@ class CollaborationSession implements AutoCloseable {
                 if(count<1||count>64||rows.size()!=count)return
                 def sorted=rows.sort{it.entry().index()}
                 if(sorted.withIndex().any{row,i->row.entry().index()!=i||row.entry().count()!=count||row.entry().hash()!=first.hash()||row.entry().text().length()>CHUNK})return
+                String cacheKey=rows[0].issuer().toString()+'/'+first.notebook()+'/'+first.revision()+'/'+first.hash()
+                if(decodedSources.containsKey(cacheKey)){sources.add(decodedSources[cacheKey]);return}
                 byte[] decoded=sorted.collect{it.entry().text()}.join('').decodeBase64()
                 if(decoded.length>MAX_SOURCE)return
                 String text=new String(decoded,'UTF-8')
                 if(text.getBytes('UTF-8').length>MAX_SOURCE||digest(text)!=first.hash())return
                 Map doc=sourceOnly(WorkspaceStore.JSON.readValue(text,Map))
                 if(doc.id!=first.notebook())return
-                sources.add([issuer:rows[0].issuer().toString(),sent:first.sent(),document:doc,hash:first.hash()])
+                Map complete=[issuer:rows[0].issuer().toString(),sent:first.sent(),document:doc,hash:first.hash()]
+                if(decodedSources.size()>=64)decodedSources.clear()
+                decodedSources[cacheKey]=complete;sources.add(complete)
             }catch(Exception ignored){} // Malformed or incomplete publications never replace complete sources.
         }
         sources=sources.groupBy{it.issuer+'/'+it.document.id}.values().collect{it.max{it.sent}}.take(20)
@@ -231,5 +243,5 @@ class CollaborationSession implements AutoCloseable {
         [editors:editorSpace.readAllIssued(Template.of(EditorPresence),200).collect{row->def p=row.entry();[issuer:row.issuer().toString(),notebook:p.notebook(),owner:p.owner(),file:p.file(),cell:p.cell(),nickname:p.nickname(),color:p.color(),dot:p.dot(),mark:p.mark(),sent:p.sent()]}.findAll{it.nickname&&it.color==~ /#[0-9a-fA-F]{6}/ && Math.abs(System.currentTimeMillis()-it.sent)<10000}.groupBy{it.issuer}.values().collect{it.max{it.sent}},chat:chats,notebooks:sources,presence:live,networks:notebooks.readAllIssued(Template.of(NotebookNetwork),100).findAll{it.entry().json()!=null&&it.entry().json().getBytes('UTF-8').length<=65536}.collect{row->try{[issuer:row.issuer().toString(),notebook:row.entry().notebook(),sent:row.entry().sent(),descriptor:WorkspaceStore.JSON.readValue(row.entry().json(),Map)]}catch(Exception ignored){null}}.findAll{it!=null}.groupBy{it.issuer+'/'+it.notebook}.values().collect{it.max{it.sent}},edits:edits(),decisions:notebooks.readAllIssued(Template.of(EditDecision),200).findAll{def d=it.entry();d.request()!=null&&d.editor()!=null&&d.notebook()!=null&&d.status() in ['accepted','conflict','failed']}.collect{row->def d=row.entry();[issuer:row.issuer().toString(),notebook:d.notebook(),request:d.request(),editor:d.editor(),status:d.status(),hash:d.hash(),message:d.message()]},peer:runtime.identity().peerId().value(),group:group,beacon:beaconUrl]
     }
     void ensureOpen(){if(closed)throw new IllegalStateException('Share session is closed')}
-    @Override synchronized void close(){if(closed)return;closed=true;try{editorPresence?.cancel();editHandles.values().flatten().each{it.cancel()};editHandles.clear();unpublish()}catch(Exception ignored){};beacon?.close();runtime.close()}
+    @Override synchronized void close(){if(closed)return;closed=true;decodedSources.clear();try{editorPresence?.cancel();editHandles.values().flatten().each{it.cancel()};editHandles.clear();unpublish()}catch(Exception ignored){};beacon?.close();runtime.close()}
 }

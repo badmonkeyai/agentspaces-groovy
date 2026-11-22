@@ -1,0 +1,91 @@
+{
+  "formatVersion": 1,
+  "id": "553c1c96-d86f-49d4-aae8-127798aaf4bc",
+  "title": "Clojure market \u00b7 data",
+  "session": {
+    "defaultGroup": "market",
+    "configRef": "data.yaml"
+  },
+  "layout": {
+    "mode": "stack",
+    "language": "clojure",
+    "browser": {
+      "group": "market",
+      "space": "features",
+      "type": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Feature"
+    },
+    "spaceTypes": {
+      "bars": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Bar",
+      "features": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Feature",
+      "evaluation": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Evaluation",
+      "data-requests": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$AssetResult",
+      "models": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$PredictionResult"
+    },
+    "serve": {
+      "waitFor": [
+        {
+          "space": "bars",
+          "type": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Bar",
+          "minCount": 108
+        }
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "id": "5195efa3-837d-47e2-b45f-57a51bee1eb7",
+      "kind": "markdown",
+      "title": "Data: trailing features and an AssetCard",
+      "source": "# Clojure stock analysis: Data\nThree independent AgentSpaces peers exchange typed data and tasks over TCP.\nRun Operations, then Data, then ML. Keep the service cells active. If a cell returns\n**not ready**, run the upstream notebook and retry. Opening a notebook runs nothing.\n\nAll bars are seeded synthetic data for fictional ALFA, BRAV and CHAR symbols.\nThese are not live prices, a backtest, or evidence of a profitable strategy.\nThe experiment predicts the sign of the next synthetic daily return. Trailing\nfeatures use only prices/volumes available on the feature day. Training uses\nfeature days before 25; holdout uses days 25\u201334 across the same three symbols.\nInspect the baseline, confusion counts and all 30 held-out predictions.\n\nUse Space Details to inspect `bars`, `features`, and `evaluation` with the matching\ntype. Request/reply lanes may be empty. Clojure cells retain definitions within\ntheir notebook worker. Results can be expanded in the Objects tab.\n",
+      "role": "action",
+      "enabled": true
+    },
+    {
+      "id": "3da4729f-22e9-481d-9fd9-0263d12f8b72",
+      "kind": "code",
+      "title": "Imports and shared contracts",
+      "source": ";; Shared Java wire records and runtime types; evaluate setup before individual cells.\n(import '(java.time Duration) '(java.util UUID))\n(import '(ai.badmonkey.agentspaces.api.space Lease Template Matchers))\n(import '(ai.badmonkey.agentspaces.groovy.console MarketServices NotebookCharts))\n(import '(ai.badmonkey.agentspaces.groovy.console.market\n          MarketProtocol$Bar MarketProtocol$Feature MarketProtocol$AssetQuery\n          MarketProtocol$AssetResult MarketProtocol$PredictionRequest\n          MarketProtocol$PredictionResult MarketProtocol$Evaluation))\n(doseq [wire [MarketProtocol$Bar MarketProtocol$Feature MarketProtocol$AssetQuery\n             MarketProtocol$AssetResult MarketProtocol$PredictionRequest\n             MarketProtocol$PredictionResult MarketProtocol$Evaluation]]\n  (.register console wire))\n(def g (aspace-group \"market\"))\n(def lease (Lease/of (Duration/ofMinutes 30)))\n{:status \"types registered\"}\n\n;; Immutable typed field matching through the Java API.\n(defn matching [type fields]\n  (reduce (fn [template [field value]] (.where template (name field) (Matchers/eq value)))\n          (Template/of type) fields))\n",
+      "role": "setup",
+      "enabled": true,
+      "language": "clojure"
+    },
+    {
+      "id": "da6dee4f-df6c-4103-906e-17ce705c0b93",
+      "kind": "code",
+      "title": "Read replicated bars and compute trailing features",
+      "source": ";; B \u2192 A dependency: no local fallback generator is used here.\n(def bars (.readAll (.space g \"bars\") (Template/of MarketProtocol$Bar) 200))\n(def feature-rows\n  (if (= 108 (count bars))\n    (vec\n      (mapcat\n        (fn [[symbol history]]\n          (let [ordered (vec (sort-by #(.day %) history))]\n            (for [i (range 5 (dec (count ordered)))]\n              (let [today (nth ordered i)\n                    returns (mapv (fn [j] (- (/ (.close (nth ordered j))\n                                                (.close (nth ordered (dec j)))) 1.0))\n                                  (range (- i 4) (inc i)))\n                    mean (/ (reduce + returns) 5.0)\n                    volatility (Math/sqrt (/ (reduce + (map #(let [d (- % mean)] (* d d)) returns)) 5.0))\n                    mean-volume (/ (reduce + (map #(.volume %) (subvec ordered (- i 4) (inc i)))) 5.0)]\n                (MarketProtocol$Feature.\n                  symbol (.day today)\n                  (- (/ (.close today) (.close (nth ordered (- i 5)))) 1.0)\n                  volatility (/ (.volume today) mean-volume)\n                  (int (if (> (.close (nth ordered (inc i))) (.close today)) 1 0)))))))\n        (group-by #(.symbol %) bars)))\n    []))\n{:status (if (seq feature-rows) \"ready\" \"not ready\")\n :input-bars (count bars) :features (count feature-rows)\n :next \"Run Operations first if fewer than 108 bars have replicated.\"\n :preview (vec (take 5 feature-rows))}\n",
+      "role": "action",
+      "enabled": true,
+      "language": "clojure"
+    },
+    {
+      "id": "fc8d54ee-dde5-4831-885d-562fc1d6f5de",
+      "kind": "code",
+      "title": "Chart feature volatility by symbol",
+      "source": "(if (seq feature-rows)\n  (let [groups (sort-by key (group-by #(.symbol %) feature-rows))\n        spec (NotebookCharts/plot \"bar\" \"Synthetic trailing volatility\"\n               (mapv key groups)\n               (mapv (fn [[_ rows]] (/ (reduce + (map #(.volatility %) rows)) (count rows))) groups))]\n    (.put spec \"renderer\" \"xchart\")\n    spec)\n  {:status \"not ready\" :next \"Compute feature rows first.\"})\n",
+      "role": "action",
+      "enabled": true,
+      "language": "clojure"
+    },
+    {
+      "id": "589d1bb2-90b4-4015-a2ac-ad90509962d2",
+      "kind": "code",
+      "title": "Publish features and serve AssetCard",
+      "source": ";; These helpers only bridge managed typed workers and advertisement renewal.\n;; Feature engineering is visible in the preceding Clojure cell.\n(if (seq feature-rows)\n  (let [lane (.space g \"features\")]\n    (when (empty? (.readAll lane (Template/of MarketProtocol$Feature) 1))\n      (doseq [row feature-rows] (.write lane row lease)))\n    (MarketServices/asset console g feature-rows)\n    {:status \"AssetCard and dataset worker active\" :rows (count feature-rows)\n     :request-space \"data-requests\" :asset MarketServices/ASSET})\n  {:status \"not ready\" :next \"Rerun the trailing features cell after Operations publishes.\"})\n",
+      "role": "publish",
+      "enabled": true,
+      "language": "clojure",
+      "publication": {
+        "kind": "asset",
+        "name": "synthetic-market-features",
+        "group": "market"
+      }
+    }
+  ],
+  "publication": {
+    "role": "asset",
+    "name": "synthetic-market-features",
+    "publishCell": "589d1bb2-90b4-4015-a2ac-ad90509962d2",
+    "version": "synthetic-v1"
+  }
+}

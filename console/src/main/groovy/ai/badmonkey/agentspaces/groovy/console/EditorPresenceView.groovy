@@ -14,12 +14,18 @@ class EditorPresenceView {
     }
     static void render(WorkspaceWindow page,List<Map> locations,String localPeer,String owner){
         String documentOwner=owner?.tokenize('/')?.first()?:localPeer
+        Map byCell=locations.findAll{!it.issuer.startsWith(localPeer+'/')&&it.owner?.tokenize('/')?.first()==documentOwner&&it.notebook==page.document.id}.groupBy{it.cell}
         page.cards.each{id,v->
             def text=editor(v)
+            def peers=byCell[id]?:[]
+            List fingerprint=[v.sourceRevision?:0,peers.collect{[it.issuer,it.nickname,it.color,it.dot,it.mark]}]
+            if(v.remotePresenceFingerprint==fingerprint)return
+            v.remotePresenceFingerprint=fingerprint
             (v.remoteCursorTags?:[]).each{text?.highlighter?.removeHighlight(it)};v.remoteCursorTags=[]
             JLabel label=v.remotePresenceLabel
+            if(label==null&&peers.empty)return
             if(label==null){label=new JLabel();label.border=BorderFactory.createEmptyBorder(2,12,3,12);v.card.add(label,BorderLayout.SOUTH);v.remotePresenceLabel=label}
-            def peers=locations.findAll{!it.issuer.startsWith(localPeer+'/')&&it.owner?.tokenize('/')?.first()==documentOwner&&it.notebook==page.document.id&&it.cell==id}
+            boolean wasVisible=label.visible
             List<String> names=[]
             peers.each{p->
                 Color color=Color.decode(p.color as String)
@@ -35,7 +41,7 @@ class EditorPresenceView {
             }
             label.text=names?'<html>'+names.join('&nbsp;&nbsp;&nbsp;')+'</html>':'';label.visible=!peers.empty
             if(peers)label.foreground=Color.decode(peers[0].color as String)
-            v.card.revalidate();text?.repaint()
+            if(wasVisible!=label.visible)v.card.revalidate()
         }
     }
     static class CursorPainter extends LayeredHighlighter.LayerPainter {

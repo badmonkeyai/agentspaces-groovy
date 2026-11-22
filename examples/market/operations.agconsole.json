@@ -1,0 +1,62 @@
+{
+  "formatVersion": 1,
+  "id": "9e7545b9-2d9f-440e-aa7f-81eaa57b95ee",
+  "title": "Clojure market \u00b7 operations",
+  "session": {
+    "defaultGroup": "market",
+    "configRef": "operations.yaml"
+  },
+  "layout": {
+    "mode": "stack",
+    "language": "clojure",
+    "browser": {
+      "group": "market",
+      "space": "bars",
+      "type": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Bar"
+    },
+    "spaceTypes": {
+      "bars": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Bar",
+      "features": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Feature",
+      "evaluation": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Evaluation",
+      "data-requests": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$AssetResult",
+      "models": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$PredictionResult"
+    }
+  },
+  "blocks": [
+    {
+      "id": "6205d534-359e-4e12-9205-bcb83648d2ad",
+      "kind": "markdown",
+      "title": "Operations: publish and call peers",
+      "source": "# Clojure stock analysis: Operations\nThree independent AgentSpaces peers exchange typed data and tasks over TCP.\nRun Operations, then Data, then ML. Keep the service cells active. If a cell returns\n**not ready**, run the upstream notebook and retry. Opening a notebook runs nothing.\n\nAll bars are seeded synthetic data for fictional ALFA, BRAV and CHAR symbols.\nThese are not live prices, a backtest, or evidence of a profitable strategy.\nThe experiment predicts the sign of the next synthetic daily return. Trailing\nfeatures use only prices/volumes available on the feature day. Training uses\nfeature days before 25; holdout uses days 25\u201334 across the same three symbols.\nInspect the baseline, confusion counts and all 30 held-out predictions.\n\nUse Space Details to inspect `bars`, `features`, and `evaluation` with the matching\ntype. Request/reply lanes may be empty. Clojure cells retain definitions within\ntheir notebook worker. Results can be expanded in the Objects tab.\n",
+      "role": "action",
+      "enabled": true
+    },
+    {
+      "id": "4e5a47ce-8121-4ab3-a82e-ac9862e492ec",
+      "kind": "code",
+      "title": "Imports and shared contracts",
+      "source": ";; Shared Java wire records and runtime types; evaluate setup before individual cells.\n(import '(java.time Duration) '(java.util UUID))\n(import '(ai.badmonkey.agentspaces.api.space Lease Template Matchers))\n(import '(ai.badmonkey.agentspaces.groovy.console MarketServices NotebookCharts))\n(import '(ai.badmonkey.agentspaces.groovy.console.market\n          MarketProtocol$Bar MarketProtocol$Feature MarketProtocol$AssetQuery\n          MarketProtocol$AssetResult MarketProtocol$PredictionRequest\n          MarketProtocol$PredictionResult MarketProtocol$Evaluation))\n(doseq [wire [MarketProtocol$Bar MarketProtocol$Feature MarketProtocol$AssetQuery\n             MarketProtocol$AssetResult MarketProtocol$PredictionRequest\n             MarketProtocol$PredictionResult MarketProtocol$Evaluation]]\n  (.register console wire))\n(def g (aspace-group \"market\"))\n(def lease (Lease/of (Duration/ofMinutes 30)))\n{:status \"types registered\"}\n\n;; Immutable typed field matching through the Java API.\n(defn matching [type fields]\n  (reduce (fn [template [field value]] (.where template (name field) (Matchers/eq value)))\n          (Template/of type) fields))\n",
+      "role": "setup",
+      "enabled": true,
+      "language": "clojure"
+    },
+    {
+      "id": "99ce76e6-7552-492f-ba24-6a3b79b1bcca",
+      "kind": "code",
+      "title": "Publish synthetic daily bars",
+      "source": ";; Publish once in this fleet. Data must receive these records from this peer.\n(def bars-space (.space g \"bars\"))\n(when (empty? (.readAll bars-space (Template/of MarketProtocol$Bar) 1))\n  (doseq [bar (MarketServices/bars)] (.write bars-space bar lease)))\n(def observed-bars (.readAll bars-space (Template/of MarketProtocol$Bar) 200))\n{:published-bars (count observed-bars) :preview (vec (take 6 observed-bars))}\n",
+      "role": "action",
+      "enabled": true,
+      "language": "clojure"
+    },
+    {
+      "id": "5b2f5113-49f1-4448-81e7-8339a85299e4",
+      "kind": "code",
+      "title": "Call the advertised market classifier",
+      "source": ";; Optional round trip after ML is serving. Discovery and reply arrival are eventual.\n(if-let [card (MarketServices/findModel g)]\n  (let [request-id (str (UUID/randomUUID))\n        lane (.space g \"models\")]\n    (.write lane (MarketProtocol$PredictionRequest. request-id (.name card) 0.03 0.012 1.2) lease\n      {(.get (.limits card) \"requestTag\") (.get (.limits card) \"requestTagValue\")})\n    (if-let [reply (.orElse (.read lane (matching MarketProtocol$PredictionResult {:requestId request-id})\n                                 (Duration/ofSeconds 2)) nil)]\n      {:status \"model replied\" :request-id request-id :result reply}\n      {:status \"not ready\" :request-id request-id :next \"Keep ML active and retry this cell.\"}))\n  {:status \"not ready\" :next \"Run ML through Serve ModelCard, then retry.\"})\n",
+      "role": "action",
+      "enabled": false,
+      "language": "clojure"
+    }
+  ]
+}

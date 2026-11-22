@@ -18,6 +18,8 @@ class ProjectExplorer implements AutoCloseable {
     final JTree tree=new JTree(new DefaultMutableTreeNode('Loading project…'))
     final JLabel path=new JLabel()
     final ExecutorService io=Executors.newSingleThreadExecutor(Thread.ofVirtual().name('console-project').factory())
+    final DefaultListModel<Map> workingModel=new DefaultListModel<>()
+    final JList<Map> working=new JList<>(workingModel)
     Path directory
     long version
     boolean closed
@@ -29,8 +31,25 @@ class ProjectExplorer implements AutoCloseable {
             def chooser=new JFileChooser(this.directory.toFile());chooser.fileSelectionMode=JFileChooser.DIRECTORIES_ONLY
             if(chooser.showOpenDialog(window.frame)==JFileChooser.APPROVE_OPTION){this.directory=chooser.selectedFile.toPath().toAbsolutePath().normalize();refresh();Path selected=this.directory;io.submit{try{ProjectDirectories.remember(selected)}catch(Exception e){ConsoleLog.error('Remember project folder failed',e)}}}
         })
+        actions.add(WorkspaceWindow.button('New file…'){newFileMenu(directory).show(actions,0,actions.height)})
         actions.add(WorkspaceWindow.button('Refresh objects'){refresh()});top.add(actions,BorderLayout.SOUTH)
-        panel.add(top,BorderLayout.NORTH);panel.add(new JScrollPane(tree),BorderLayout.CENTER)
+        panel.add(top,BorderLayout.NORTH)
+        def openFiles=new JPanel(new BorderLayout());openFiles.add(NotebookTheme.caption('WORKING FILES'),BorderLayout.NORTH);openFiles.add(new JScrollPane(working),BorderLayout.CENTER)
+        working.cellRenderer=new DefaultListCellRenderer(){@Override Component getListCellRendererComponent(JList list,Object value,int index,boolean selected,boolean focus){def label=super.getListCellRendererComponent(list,value, index,selected,focus);label.putClientProperty('html.disable',true);if(value instanceof Map){label.text=value.title;label.toolTipText=value.path?:'Unsaved notebook'};label}}
+        working.addMouseListener(new MouseAdapter(){@Override void mouseClicked(MouseEvent event){if(event.clickCount==2&&working.selectedValue){Map row=working.selectedValue;if(row.page){int i=window.notebooks.indexOf(row.page);if(i>=0)window.editors.selectedIndex=i}else if(row.file)window.openPath(row.file)}}})
+        working.addMouseListener(new MouseAdapter(){
+            void popup(MouseEvent event){
+                if(!event.popupTrigger)return
+                int index=working.locationToIndex(event.point);if(index<0)return
+                working.selectedIndex=index;Map row=working.selectedValue
+                Path file=row.file?:row.page?.file
+                if(file!=null)menu(file).show(working,event.x,event.y)
+                else if(row.page){def menu=new JPopupMenu();def save=new JMenuItem('Save as…');save.addActionListener{row.page.save(true)};menu.add(save);menu.show(working,event.x,event.y)}
+            }
+            @Override void mousePressed(MouseEvent event){popup(event)}
+            @Override void mouseReleased(MouseEvent event){popup(event)}
+        })
+        def split=new JSplitPane(JSplitPane.VERTICAL_SPLIT,openFiles,new JScrollPane(tree));split.resizeWeight=0.3d;split.dividerLocation=190;panel.add(split,BorderLayout.CENTER)
         tree.accessibleContext.accessibleName='Project files and notebooks'
         tree.cellRenderer=new DefaultTreeCellRenderer(){@Override Component getTreeCellRendererComponent(JTree source,Object value,boolean selected,boolean expanded,boolean leaf,int row,boolean focus){
             def label=super.getTreeCellRendererComponent(source,value,selected,expanded,leaf,row,focus);label.putClientProperty('html.disable',true);label.font=source.font
@@ -44,6 +63,14 @@ class ProjectExplorer implements AutoCloseable {
             @Override void mouseClicked(MouseEvent e){if(e.clickCount==2&&SwingUtilities.isLeftMouseButton(e)){def value=tree.lastSelectedPathComponent?.userObject;if(value instanceof FileNode&&!value.directory)window.openPath(value.path)}}
         })
         refresh()
+    }
+    void refreshWorking(){
+        List<Map> rows=window.notebooks.collect{page->[title:page.document.title+(page.revision!=page.savedRevision?' *':''),path:page.file?.toString(),page:page]}
+        views.dialogs.findAll{path,dialog->dialog.displayable}.each{path,dialog->rows.add([title:path.fileName.toString(),path:path.toString(),file:path])}
+        if((0..<workingModel.size()).collect{workingModel.get(it)}==rows)return
+        Map selected=working.selectedValue
+        workingModel.clear();rows.each{workingModel.addElement(it)}
+        if(selected!=null)working.setSelectedValue(rows.find{it.page?it.page.is(selected.page):it.file==selected.file},true)
     }
     void refresh(){
         if(closed)return
@@ -69,14 +96,45 @@ class ProjectExplorer implements AutoCloseable {
         if(!event.popupTrigger)return
         def selected=tree.getPathForLocation(event.x,event.y);if(selected==null)return
         tree.selectionPath=selected;def value=selected.lastPathComponent.userObject
-        if(!(value instanceof FileNode)||value.directory)return
+        if(!(value instanceof FileNode))return
+        if(value.directory){newFileMenu(value.path).show(tree,event.x,event.y);return}
         menu(value.path).show(tree,event.x,event.y)
     }
     JPopupMenu menu(Path file){
         def menu=new JPopupMenu()
         def open=new JMenuItem(NotebookFiles.notebook(file)?'Open notebook':ProjectFileViews.kind(file)=='system'?'Open in system app':'Preview file');open.addActionListener{window.openPath(file)};menu.add(open)
         if(ProjectFileViews.kind(file)!='system'){def external=new JMenuItem('Open in system app');external.addActionListener{views.openSystem(file)};menu.add(external)}
+        def rename=new JMenuItem('Rename…');rename.addActionListener{renameFile(file)};menu.add(rename)
         def share=new JMenuItem('Add to space…');share.addActionListener{addToSpace(file)};menu.add(share);menu
+    }
+    JPopupMenu newFileMenu(Path folder){
+        def menu=new JPopupMenu()
+        ['Notebook':'.agconsole.json','Groovy script':'.groovy','Clojure script':'.clj','Markdown':'.md'].each{label,extension->
+            def item=new JMenuItem('New '+label+'…');item.addActionListener{createFile(folder,extension as String)};menu.add(item)
+        };menu
+    }
+    void fileAction(Closure task,Closure done){
+        io.submit{try{Path result=task.call();WorkspaceWindow.later{if(!closed){done.call(result);refresh();refreshWorking()}}}
+            catch(Exception error){ConsoleLog.error('Project file action failed',error);WorkspaceWindow.later{JOptionPane.showMessageDialog(window.frame,error.message,'Project files',JOptionPane.ERROR_MESSAGE)}}}
+    }
+    void createFile(Path folder,String extension){
+        String name=JOptionPane.showInputDialog(window.frame,'File name ('+extension+')','New file',JOptionPane.PLAIN_MESSAGE)
+        if(name==null)return
+        fileAction({ProjectFileActions.create(directory,folder,name,extension)},{Path path->window.openPath(path)})
+    }
+    void renameFile(Path source){
+        String name=JOptionPane.showInputDialog(window.frame,'New file name',source.fileName.toString())
+        if(name==null)return
+        fileAction({ProjectFileActions.rename(directory,source,name)},{Path target->renamed(source,target)})
+    }
+    void renamed(Path source,Path target){
+        window.notebooks.findAll{it.file?.toAbsolutePath()?.normalize()==source.toAbsolutePath().normalize()}.each{page->
+            page.file=target
+            if(page.document.title==source.fileName.toString())page.document.title=target.fileName.toString()
+        }
+        def preview=views.dialogs.remove(source.toAbsolutePath().normalize())
+        if(preview){preview.dispose();views.open(target)}
+        window.refreshTitles();refreshWorking();window.status.text='Renamed '+source.fileName+' → '+target.fileName
     }
     void addToSpace(Path file){
         def page=window.active()

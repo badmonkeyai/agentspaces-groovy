@@ -1,0 +1,43 @@
+/* Copyright 2026 Bad Monkey, Inc. Licensed under the Apache License, Version 2.0. */
+package ai.badmonkey.agentspaces.groovy.console
+
+import java.nio.file.*
+
+class MarketNotebooks {
+    static Map document(String name) {
+        InputStream resource = MarketNotebooks.getResourceAsStream('/market/' + name + '.agconsole.json')
+        if (resource == null) { throw new IllegalArgumentException('Unknown readiness notebook: ' + name) }
+        return resource.withCloseable { InputStream stream ->
+            Map doc = WorkspaceStore.JSON.readValue(stream, Map.class)
+            return WorkspaceStore.validate(doc)
+        }
+    }
+    static Map configurations(Path directory) {
+        List ports = LocalPorts.allocate(4)
+        Map configs = [:]
+        List names = ['operations', 'data', 'ml', 'report']
+        names.eachWithIndex { String name, int index ->
+            InputStream stream = MarketNotebooks.getResourceAsStream('/market/' + name + '.yaml')
+            Map source = stream.withCloseable { PeerConfiguration.YAML.readValue(it, Map.class) }
+            source.agentspaces.bind = '127.0.0.1:' + ports[index]
+            source.agentspaces.groups[0].seeds = index == 0 ? [] : ['127.0.0.1:' + ports[0]]
+            Path config = directory.resolve(name + '.yaml')
+            PeerConfiguration.save(config, source)
+            configs[name] = config
+        }
+        return configs
+    }
+    static void openAll(NotebookWindow window) {
+        Path directory = Files.createTempDirectory('market-suite-')
+        directory.toFile().deleteOnExit()
+        Map configs = configurations(directory)
+        List names = ['operations', 'data', 'ml', 'report']
+        names.each { String name ->
+            Path config = configs[name] as Path
+            config.toFile().deleteOnExit()
+            Map notebook = document(name)
+            window.addNotebook(notebook, null, config)
+        }
+        window.editors.selectedIndex = window.notebooks.size() - 4
+    }
+}

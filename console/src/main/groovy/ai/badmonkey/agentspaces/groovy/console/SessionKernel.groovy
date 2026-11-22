@@ -26,8 +26,14 @@ class SessionKernel implements AutoCloseable {
     final List<Consumer<Map>> listeners = new CopyOnWriteArrayList<>()
     volatile FleetRuntime runtime
     volatile GroovyShell shell
+    NotebookImports notebookImports
     volatile Binding binding
     volatile String sessionDefaultGroup = ''
+    final NotebookPublications publications=new NotebookPublications(this)
+    List<NotebookPublications.Handle> pendingPublications=[]
+    String currentRole
+    Map currentNotebook=[:]
+    String clojureNamespace
     volatile long generation = 0
     volatile Thread evaluationThread
     volatile String evaluatingBlock
@@ -65,10 +71,14 @@ class SessionKernel implements AutoCloseable {
 
     private void newGeneration(String defaultGroup = sessionDefaultGroup) {
         generation++
+        if(clojureNamespace!=null)ClojureCells.clear(clojureNamespace)
+        clojureNamespace='aspace.notebook.n'+UUID.randomUUID().toString().replace('-','')
         def oldShell = shell
         binding = new Binding()
         def configuration = FleetShell.compilerConfiguration()
         configuration.scriptBaseClass = ConsoleScript.name
+        notebookImports=new NotebookImports()
+        configuration.addCompilationCustomizers(notebookImports)
         shell = new GroovyShell(getClass().classLoader, binding, configuration)
         oldShell?.classLoader?.close()
         runs.clear()
@@ -113,17 +123,24 @@ class SessionKernel implements AutoCloseable {
             evaluationThread = Thread.currentThread()
             evaluatingBlock = id
             RunScope fresh = null
+            RunScope previousScope=scopes[id]
+            boolean publishing=snapshot.role=='publish'
+            currentRole=snapshot.role
+            currentNotebook=(snapshot.notebookIdentity?:[:]) as Map
+            pendingPublications=[]
             try {
                 signal(run)
                 Set<Class> beforeClasses = shell.classLoader.loadedClasses.toSet()
-                Class scriptClass = shell.classLoader.parseClass(source, "Block_${id.replace('-','_')}.groovy")
+                String scriptFile="Block_${id.replace('-','_')}.groovy"
+                notebookImports.begin(id,scriptFile)
+                Class scriptClass = snapshot.language=='clojure'?null:shell.classLoader.parseClass(source+'\n// notebook import context '+notebookImports.revision+'\n',scriptFile)
                 // Parse first, so bad edits preserve the old live worker.
-                stopScope(id)
+                if(!publishing)stopScope(id)
                 synchronized (this) {
                     if (closed) throw new IllegalStateException('Workspace closed during compilation')
                     fresh = new RunScope()
                     currentScope = fresh
-                    scopes[id] = fresh
+                    if(!publishing)scopes[id] = fresh
                 }
                 run.state = 'running'; signal(run)
                 OutputRouter.enter({ text -> signal([block:id, generation:run.generation, output:text]) } as Consumer<String>)
@@ -132,7 +149,8 @@ class SessionKernel implements AutoCloseable {
                     @Override void flush() { }
                     @Override void close() { }
                 }, true)
-                if (Script.isAssignableFrom(scriptClass)) {
+                if(snapshot.language=='clojure'){lastResult=ClojureCells.evaluate(clojureNamespace,source,binding.variables,runOutput)}
+                else if (Script.isAssignableFrom(scriptClass)) {
                     Script script = (Script) scriptClass.getDeclaredConstructor().newInstance()
                     script.binding = binding
                     if (script instanceof ConsoleScript) script.consoleOutput = runOutput
@@ -140,6 +158,21 @@ class SessionKernel implements AutoCloseable {
                 } else { lastResult = null }
                 shell.classLoader.loadedClasses.each { c -> if (c.isRecord() && !c.name.startsWith('groovy.')) schemas.register(c) }
                 if (shell.classLoader.loadedClasses.any { c -> !beforeClasses.contains(c) && !Script.isAssignableFrom(c) && !Closure.isAssignableFrom(c) && !c.synthetic }) declarations[id] = source
+                notebookImports.commit()
+                if(publishing){
+                    if(closed)throw new IllegalStateException('Workspace closed before publication activation')
+                    pendingPublications.each{it.commit()}
+                    if(pendingPublications||previousScope==null){
+                        scopes[id]=fresh
+                        try{previousScope?.closeWithin(cleanupMillis)}catch(Throwable cleanup){cleanupFailed=true;throw cleanup}
+                    }else{
+                        fresh.closeWithin(cleanupMillis)
+                        fresh=previousScope
+                    }
+                    if(lastResult instanceof Map&&lastResult.revision){
+                        lastResult=publications.handles[lastResult.revision]?.snapshot()?:lastResult
+                    }
+                }
                 run.state = fresh.size() > 0 ? 'active' : 'succeeded'
                 run.result = lastResult
                 run.finished = Instant.now().toString()
@@ -148,7 +181,7 @@ class SessionKernel implements AutoCloseable {
             } catch (Throwable e) {
                 ConsoleLog.error('Cell execution failed: '+id,e)
                 if (fresh != null) {
-                    try { stopScope(id) } catch (Throwable cleanup) { e.addSuppressed(cleanup) }
+                    try { if(publishing)fresh.closeWithin(cleanupMillis);else stopScope(id) } catch (Throwable cleanup) { cleanupFailed=true;e.addSuppressed(cleanup) }
                 }
                 run.state = e instanceof InterruptedException ? 'cancelled' : 'failed'
                 run.error = e
@@ -157,6 +190,8 @@ class SessionKernel implements AutoCloseable {
             } finally {
                 OutputRouter.leave()
                 currentScope = null
+                currentRole=null
+                pendingPublications=[]
                 evaluationThread = null
                 evaluatingBlock = null
             }
@@ -171,7 +206,7 @@ class SessionKernel implements AutoCloseable {
 
     CompletableFuture runAll(List<Map> blocks) {
         CompletableFuture chain = CompletableFuture.completedFuture(null)
-        blocks.findAll { it.kind == 'code' && it.enabled && it.role != 'worker' }.each { b -> chain = chain.thenCompose { evaluate(b) } }
+        blocks.findAll { it.kind == 'code' && it.enabled && !(it.role in ['worker','publish']) }.each { b -> chain = chain.thenCompose { evaluate(b) } }
         chain
     }
 
@@ -245,12 +280,23 @@ class SessionKernel implements AutoCloseable {
         scopes.values().each { try { it.closeWithin(cleanupMillis) } catch (Exception ignored) { } }
         scopes.clear()
         closing?.close()
+        ClojureCells.clear(clojureNamespace)
     }
     static class ConsoleHelpers {
         final SessionKernel kernel
         ConsoleHelpers(SessionKernel kernel) { this.kernel = kernel }
         def manage(AutoCloseable value) { kernel.requireScope().manage(value) }
         void onClose(Closure action) { kernel.requireScope().onClose(action) }
+        Map publishAsset(Closure definition){publishAsset(NotebookPublications.definition(definition))}
+        Map publishModel(Closure definition){publishModel(NotebookPublications.definition(definition))}
+        Map publishAgent(Closure definition){publishAgent(NotebookPublications.definition(definition))}
+        Map publishApp(Closure definition){publishApp(NotebookPublications.definition(definition))}
+        Map publishAsset(Map spec){kernel.publications.asset(spec)}
+        Map publishModel(Map spec){kernel.publications.model(spec)}
+        Map publishAgent(Map spec){kernel.publications.agent(spec)}
+        Map publishApp(Map spec){kernel.publications.app(spec)}
+        List<Map> publications(){kernel.publications.snapshots()}
+        def request(String group,ai.badmonkey.agentspaces.api.ad.Advertisement card,Object request,Class response,java.time.Duration timeout){NotebookPublications.request(kernel.runtime.context(group).group(),card,request,response,timeout)}
         void register(Class type) { kernel.schemas.register(type) }
     }
 }

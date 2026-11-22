@@ -5,9 +5,10 @@ package ai.badmonkey.agentspaces.groovy.console
 class StuckSessionProbe {
     static void main(String[] args) {
         def kernel=new SessionKernel()
-        kernel.evaluate(WorkspaceStore.block('code','Uncooperative','while (true) { Thread.onSpinWait() }'))
+        Map block=WorkspaceStore.block('code','Uncooperative','while (true) { Thread.onSpinWait() }')
+        kernel.evaluate(block)
         long until=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
-        while(kernel.evaluationThread==null&&System.nanoTime()<until)Thread.sleep(10)
+        while(kernel.runs[block.id]?.state!='running'&&System.nanoTime()<until)Thread.sleep(10)
         kernel.interrupt()
         Thread.sleep(2300)
         boolean marked=kernel.unresponsive

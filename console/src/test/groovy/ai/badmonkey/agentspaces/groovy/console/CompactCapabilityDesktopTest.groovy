@@ -33,7 +33,7 @@ class CompactCapabilityDesktopTest {
                 assertThat(saveAs.preferredSize.width as int).isLessThan(40)
                 assertThat(page.runNotebookButton.text).contains('Run notebook')
                 assertThat(save.x).isGreaterThan(page.runNotebookButton.x)
-                window.leftViews.selectedIndex=1
+                window.leftViews.selectedIndex=1;page.fleetViews.selectedIndex=1
                 page.renderTree([peer:'test',observedAt:'now',groups:[[name:'shop',spaces:[],members:[],ads:[[kind:'capability',title:'aspace:cap/semantic-discovery',issuer:'provider',detail:'v1 via pipe']]]]])
                 def root=page.tree.model.root as DefaultMutableTreeNode
                 def node=root.breadthFirstEnumeration().toList().find{it.userObject instanceof WorkspaceWindow.CapabilityLabel}

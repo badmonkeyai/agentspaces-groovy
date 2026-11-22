@@ -13,11 +13,9 @@ class ReadinessNotebooks {
         }
     }
     static Map configurations(Path directory) {
-        List sockets = (0..<3).collect { new ServerSocket(0) }
-        List ports = sockets.collect { it.localPort }
-        sockets.each { it.close() }
+        List ports = LocalPorts.allocate(4)
         Map configs = [:]
-        List names = ['operations', 'data', 'ml']
+        List names = ['operations', 'data', 'ml', 'report']
         names.eachWithIndex { String name, int index ->
             InputStream stream = ReadinessNotebooks.getResourceAsStream('/readiness/' + name + '.yaml')
             Map source = stream.withCloseable { PeerConfiguration.YAML.readValue(it, Map.class) }
@@ -33,13 +31,13 @@ class ReadinessNotebooks {
         Path directory = Files.createTempDirectory('readiness-suite-')
         directory.toFile().deleteOnExit()
         Map configs = configurations(directory)
-        List names = ['operations', 'data', 'ml']
+        List names = ['operations', 'data', 'ml', 'report']
         names.each { String name ->
             Path config = configs[name] as Path
             config.toFile().deleteOnExit()
             Map notebook = document(name)
             window.addNotebook(notebook, null, config)
         }
-        window.editors.selectedIndex = window.notebooks.size() - 3
+        window.editors.selectedIndex = window.notebooks.size() - 4
     }
 }

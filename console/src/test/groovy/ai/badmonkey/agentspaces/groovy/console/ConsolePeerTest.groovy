@@ -14,7 +14,7 @@ import static org.assertj.core.api.Assertions.*
 
 class ConsolePeerTest {
     @TempDir Path temp
-    static int port(){new ServerSocket(0).withCloseable{it.localPort}}
+    static int port(){LocalPorts.one()}
     Path config(String name,int port,int seed=0) {
         Path path=temp.resolve(name+'.yaml')
         Files.writeString(path,"""agentspaces:

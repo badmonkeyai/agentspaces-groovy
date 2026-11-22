@@ -92,7 +92,7 @@ class IsolatedSession implements AutoCloseable {
     CompletableFuture start(Path yaml,String group=''){configuration=yaml.toAbsolutePath();defaultGroup=group;request('start',[path:configuration.toString(),group:group])}
     CompletableFuture evaluate(Map block,String selected=null,int firstLine=1){request('evaluate',[block:new LinkedHashMap(block),selected:selected,firstLine:firstLine])}
     CompletableFuture runNotebook(List<Map> blocks){chain(blocks.findAll{it.kind=='code'&&it.enabled})}
-    CompletableFuture runAll(List<Map> blocks){chain(blocks.findAll{it.kind=='code'&&it.enabled&&it.role!='worker'})}
+    CompletableFuture runAll(List<Map> blocks){chain(blocks.findAll{it.kind=='code'&&it.enabled&&!(it.role in ['worker','publish'])})}
     private CompletableFuture chain(List<Map> blocks){CompletableFuture f=CompletableFuture.completedFuture(null);blocks.each{b->f=f.thenCompose{evaluate(b)}};f}
     CompletableFuture stopBlock(String id){process==null?CompletableFuture.completedFuture(null):request('stopBlock',[id:id])}
     CompletableFuture reset(){request('reset').thenApply{runs.clear();lastResult=null;null}}
@@ -107,7 +107,9 @@ class IsolatedSession implements AutoCloseable {
     }
     Map draft(String group,String space,String type,String payload,String lease='60s',String tags='{}'){
         if(runtime==null)throw new IllegalStateException('Start a peer first')
+        if(!group?.trim()||!space?.trim())throw new IllegalArgumentException('Choose a target group and space first')
         schemas.decode(type,payload)
+        ComposerDrafts.options(lease,tags)
         [group:group,space:space,type:type,payload:payload,lease:lease,tags:tags,generation:generation]
     }
     Map capture(Map doc,Map display){request('capture',[document:doc,display:display]).get(15,TimeUnit.SECONDS) as Map}

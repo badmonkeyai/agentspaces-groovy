@@ -53,6 +53,7 @@ class ProjectFilesTest {
             def fetch=reader.runtime.context('shop').content().get().fetchTree(entry.root())
             assertThat(fetch.await(Duration.ofSeconds(15))).isTrue()
             assertThat(new String(PBlob.load(reader.runtime.context('shop').requiredPdt().treeStore().store(),entry.root()).bytes(),'UTF-8')).isEqualTo(Files.readString(file))
+            assertThat(FileShareService.list(writer)*.key).contains(receipt.key)
             Files.writeString(file,'updated');Map changed=FileShareService.publish(writer,directory,file,'shop','files')
             assertThat(changed.root).isNotEqualTo(receipt.root)
             assertThat(writer.runtime.context('shop').requiredPdt().treeRef('file-share').deref().count()).isEqualTo(1L)

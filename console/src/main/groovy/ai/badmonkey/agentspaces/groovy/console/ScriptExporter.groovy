@@ -13,6 +13,7 @@ class ScriptExporter {
     Map export(Map workspace, boolean worker = false) {
         WorkspaceStore.validate(workspace)
         List blocks = workspace.blocks.findAll { it.kind == 'code' && it.enabled }
+        if(blocks.any{it.language=='clojure'})throw new IllegalArgumentException('Save Clojure source as .clj; Groovy script export requires Groovy cells')
         Set packages = [] as Set
         Set imports = [] as LinkedHashSet
         List sources = []

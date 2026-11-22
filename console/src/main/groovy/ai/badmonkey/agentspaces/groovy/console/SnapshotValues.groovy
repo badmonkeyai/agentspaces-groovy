@@ -23,7 +23,7 @@ class SnapshotValues {
                 Map result=[:];int count=0
                 for(def entry:value.entrySet()){
                     if(count++>=200){result['…']='remaining fields omitted';break}
-                    String key=entry.key instanceof CharSequence?entry.key.toString():'['+entry.key?.getClass()?.simpleName+']'
+                    String key=(entry.key instanceof CharSequence||entry.key instanceof clojure.lang.Keyword||entry.key instanceof clojure.lang.Symbol)?entry.key.toString():'['+entry.key?.getClass()?.simpleName+']'
                     result[key]=freeze(entry.value,depth+1,path,budget)
                 };return result
             }

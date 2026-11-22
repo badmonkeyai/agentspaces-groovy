@@ -3,6 +3,7 @@
 # What must be COMMITTED and therefore is deliberately NOT listed here:
 #   .github/          the CI workflows and Dependabot config
 
+console/bin/test-bin/
 # Maven build output, in every module (examples/** included)
 target/
 dependency-reduced-pom.xml

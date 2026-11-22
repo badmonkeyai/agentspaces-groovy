@@ -19,6 +19,9 @@ import java.util.function.Consumer
 /** Swing is a view: runtime calls, compilation and persistence stay off the EDT. */
 class WorkspaceWindow {
     static { NotebookTheme.install() }
+    Path imageDirectory
+    Closure imageRoot={imageDirectory}
+    Path markdownBase(){file?.toAbsolutePath()?.parent?:(imageRoot.call() as Path)?:Path.of(System.getProperty('user.dir'))}
     final JFrame frame = new JFrame('AgentSpaces Groovy Console')
     final Object kernel
     final WorkspaceStore store = new WorkspaceStore()
@@ -30,8 +33,25 @@ class WorkspaceWindow {
     final Map<String, StringBuilder> output = new ConcurrentHashMap<>()
     final Set<String> dirtyOutput = ConcurrentHashMap.newKeySet()
     final Map<String, String> executedSources = new ConcurrentHashMap<>()
+    final ResultObjectTree outputObjects=new ResultObjectTree()
     final JPanel stack = new JPanel()
+    final Set<String> dirtyLayout=new LinkedHashSet<>()
+    final javax.swing.Timer layoutTimer=new javax.swing.Timer(60,{flushLayout()} as ActionListener)
+    boolean allLayoutDirty=true, reconciling=false, viewActive=true
+    long layoutMeasurements=0
+
     final JPanel notebookPanel = new JPanel(new BorderLayout())
+    Closure onFailure={}
+    JTabbedPane fleetViews
+    FleetCardBrowser cardBrowser
+    final JTextArea cardDetails=new JTextArea()
+    JComponent cardDetailsPanel
+    Map selectedCard
+    Closure onDiscovery={}
+    Closure onCardInspection={}
+    NotebookRolePanel rolePanel
+    PublicationPanel publicationPanel
+    JPanel sharedFilesPanel
     WorkflowPalette workflowPalette
     JComponent explorerPanel
     JComponent toolsPanel
@@ -53,6 +73,11 @@ class WorkspaceWindow {
     boolean peerStarting=false
     final JButton runNotebookButton=button('▶ Run notebook') { runNotebook() }
     final JLabel notebookState=new JLabel('Ready')
+    final JTextArea sendFeedback=new JTextArea(3,30)
+    final JTextArea sendTarget=new JTextArea(2,30)
+    JButton sendEntryButton
+    String generatedPayload='',generatedType=''
+    boolean sendBusy=false
     final JTable objects=new JTable()
     final JLabel browserStatus=new JLabel('Run the notebook, then select a space to see its objects.')
     final JTabbedPane browserTabs=new JTabbedPane()
@@ -101,7 +126,8 @@ class WorkspaceWindow {
     List<String> knownTypes = []
     Closure onClosed
 
-    WorkspaceWindow(Map doc = WorkspaceStore.empty(), Path file = null, Path config = null, boolean embedded = false, Object session = null) {
+    WorkspaceWindow(Map doc = WorkspaceStore.empty(), Path file = null, Path config = null, boolean embedded = false, Object session = null, Path projectDirectory = null) {
+        this.imageDirectory=projectDirectory
         this.kernel=session?:new SessionKernel()
         this.document = doc; this.file = file; this.explicitConfig = config
         dialogParent=frame
@@ -111,9 +137,10 @@ class WorkspaceWindow {
         type.accessibleContext.accessibleName='Registered record type'
         lease.accessibleContext.accessibleName='Write lease'; tags.accessibleContext.accessibleName='String tags JSON'
         filter.accessibleContext.accessibleName='Event filter'
+        layoutTimer.repeats=false
         stack.layout = new BoxLayout(stack,BoxLayout.Y_AXIS)
-        stack.addComponentListener(new ComponentAdapter(){@Override void componentResized(ComponentEvent e){fitMarkdownCells()}})
-        payload.text = '{\n  "orderId": "o-1",\n  "item": "kite"\n}'
+        stack.addComponentListener(new ComponentAdapter(){@Override void componentResized(ComponentEvent e){queueLayout()}})
+        payload.text = ''
         entries.editable=false; events.editable=false; diagnostics.editable=false
         tree.accessibleContext.accessibleName='Fleet groups, peers, advertisements and spaces'
         tree.addTreeSelectionListener {
@@ -130,15 +157,17 @@ class WorkspaceWindow {
             @Override void mousePressed(MouseEvent e){spacePopup(e)}
             @Override void mouseReleased(MouseEvent e){spacePopup(e)}
         })
-        group.addActionListener { updateSpaces() }
-        [space,type].each { combo -> combo.addActionListener { if(observations!=null)browseTimer?.restart() } }
+        group.addActionListener { updateSpaces();updateSendTarget() }
+        [space,type].each { combo -> combo.addActionListener { updateSendTarget();if(observations!=null)browseTimer?.restart() } }
         JPanel north = new JPanel(new BorderLayout())
         north.add(toolbar(),BorderLayout.NORTH); north.add(banner,BorderLayout.SOUTH)
         def left = new JScrollPane(tree); left.preferredSize=new Dimension(230,500)
         def explorer=new JPanel(new BorderLayout());explorer.add(left,BorderLayout.CENTER)
         workflowPalette=new WorkflowPalette({String id->insertWorkflow(id)})
-        def leftSplit=new JSplitPane(JSplitPane.VERTICAL_SPLIT,left,workflowPalette);leftSplit.resizeWeight=0.6d;leftSplit.dividerLocation=350
-        explorer.remove(left);explorer.add(leftSplit,BorderLayout.CENTER)
+        cardBrowser=new FleetCardBrowser({Map row,boolean reveal->showCard(row,reveal)})
+        cardBrowser.addToCell={Map row->insertCard(row)}
+        fleetViews=new JTabbedPane();fleetViews.addTab('Cards',cardBrowser);fleetViews.addTab('Topology',left)
+        explorer.removeAll();explorer.add(fleetViews,BorderLayout.CENTER)
         explorerPanel=explorer
         def center = new JScrollPane(stack); center.verticalScrollBar.unitIncrement=24
         notebookPanel.add(north,BorderLayout.NORTH);notebookPanel.add(center,BorderLayout.CENTER)
@@ -147,7 +176,7 @@ class WorkspaceWindow {
         def main = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,workspace,right); main.resizeWeight=0.75
         def outputTabs=new JTabbedPane()
         def execution=textArea('Notebook execution output');execution.editable=false
-        outputTabs.addTab('Execution output',new JScrollPane(execution));outputTabs.addTab('Session diagnostics',new JScrollPane(diagnostics))
+        outputTabs.addTab('Execution output',new JScrollPane(execution));outputTabs.addTab('Session diagnostics',new JScrollPane(diagnostics));outputTabs.addTab('Objects',outputObjects)
         executionOutput=execution
         def diagnosticScroll=outputTabs; diagnosticScroll.preferredSize=new Dimension(100,160);outputPanel=diagnosticScroll
         def body = new JSplitPane(JSplitPane.VERTICAL_SPLIT,main,diagnosticScroll); body.resizeWeight=0.88
@@ -181,6 +210,7 @@ class WorkspaceWindow {
         files.add(button('Save'){save(false)});files.add(button('Save as…'){save(true)})
         files.add(button('Configure peer…'){chooseConfig()});def exports=button('Export…'){}
         exports.addActionListener{def menu=new JPopupMenu();['HTML presentation':{exportHtml()},'Groovy script':{exportScript()}].each{label,action->def item=new JMenuItem(label);item.addActionListener{action.call()};menu.add(item)};menu.show(exports,0,exports.height)};files.add(exports)
+        def publish=button('Publish…'){};publish.addActionListener{def menu=new JPopupMenu();def custom=new JMenu('Advanced paths');PublicationRecipes.ENTRIES.each{entry->def item=new JMenuItem(entry.title);item.addActionListener{insertWorkflow(entry.id)};if(entry.id in ['publish-agent','publish-app'])custom.add(item);else menu.add(item)};menu.addSeparator();menu.add(custom);menu.show(publish,0,publish.height)};files.add(publish)
         def advanced=new JPanel(new FlowLayout(FlowLayout.LEFT))
         advanced.add(button('Find / replace…'){findDialog=new NotebookFindDialog(this)});advanced.add(undoDeleteButton)
         def lifecycle=button('Worker tools…'){}
@@ -189,7 +219,9 @@ class WorkspaceWindow {
             advanced.add(button('+ Code'){addBlock('code')});advanced.add(button('+ Markdown'){addBlock('markdown')})
         }
         advanced.add(notebookState);advanced.add(runningCell)
-        rows.add(runs);rows.add(advanced);rows
+        rows.add(runs);rows.add(advanced)
+        rolePanel=new NotebookRolePanel(this)
+        def toolbar=new JPanel(new BorderLayout());toolbar.add(rolePanel,BorderLayout.NORTH);toolbar.add(rows,BorderLayout.CENTER);toolbar
     }
     JTabbedPane tools() {
         def tabs = new JTabbedPane()
@@ -220,14 +252,22 @@ class WorkspaceWindow {
         browserPanel.add(actions,BorderLayout.SOUTH)
         tabs.addTab('Spaces',browserPanel)
         def compose=new JPanel(new BorderLayout(4,4))
-        compose.add(new JLabel('Target uses the browser group / space / type. Explicit writes only.'),BorderLayout.NORTH)
+        sendTarget.editable=false;sendTarget.lineWrap=true;sendTarget.wrapStyleWord=true;sendTarget.opaque=false
+        sendTarget.accessibleContext.accessibleName='Send entry target'
+        sendFeedback.editable=false;sendFeedback.lineWrap=true;sendFeedback.wrapStyleWord=true;sendFeedback.opaque=false
+        sendFeedback.accessibleContext.accessibleName='Send entry status'
+        compose.add(sendTarget,BorderLayout.NORTH)
         compose.add(new JScrollPane(payload),BorderLayout.CENTER)
         def sendOptions=new JPanel(new GridLayout(0,2,4,4))
         sendOptions.add(new JLabel('Write lease'));sendOptions.add(lease)
         sendOptions.add(new JLabel('Tags JSON'));sendOptions.add(tags)
-        sendOptions.add(button('Preview / Send…') { send() })
+        sendEntryButton=button('Preview / Send…') { send() };sendOptions.add(sendEntryButton)
+        sendOptions.add(button('Use type fields') { useTypeFields() })
         sendOptions.add(button('Replay as draft') { lease.requestFocusInWindow(); footer.text='Draft retained. Send creates a new operation id; nothing resends automatically.' })
-        compose.add(sendOptions,BorderLayout.SOUTH);tabs.addTab('Send entry',compose)
+        def sendLower=new JPanel(new BorderLayout(4,4));sendLower.add(sendFeedback,BorderLayout.NORTH);sendLower.add(sendOptions,BorderLayout.CENTER)
+        compose.add(sendLower,BorderLayout.SOUTH);tabs.addTab('Send entry',compose)
+        updateSendTarget()
+        publicationPanel=new PublicationPanel(this);tabs.addTab('Publications',publicationPanel)
         tabs.addTab('Events',eventHistory)
         def traffic = textArea('Transport counters');traffic.editable=false
         def trafficPanel=new JPanel(new BorderLayout());trafficPanel.add(new JScrollPane(traffic),BorderLayout.CENTER)
@@ -236,13 +276,28 @@ class WorkspaceWindow {
         def content=textArea('Content swarm diagnostics');content.editable=false
         def contentPanel=new JPanel(new BorderLayout());contentPanel.add(new JScrollPane(content),BorderLayout.CENTER)
         contentPanel.add(button('Refresh manifests / holders / quota') { background { requireObservations(); def result=pretty(observations.content());later { content.text=result } } },BorderLayout.SOUTH)
-        tabs.addTab('Content',contentPanel)
+        sharedFilesPanel=new SharedFilesPanel(this,contentPanel)
+        cardDetails.editable=false;cardDetails.font=new Font(Font.MONOSPACED,Font.PLAIN,12)
+        cardDetailsPanel=new JPanel(new BorderLayout(4,4));cardDetailsPanel.add(new JScrollPane(cardDetails),BorderLayout.CENTER)
+        cardDetailsPanel.add(button('Browse bound space'){browseCard()},BorderLayout.SOUTH)
+        tabs.addTab('Card details',cardDetailsPanel)
         tabs
     }
     void rebuild() {
+        Map<String,Map> previous=new LinkedHashMap<>(cards)
+        boolean structural=previous.keySet().toList()!=document.blocks*.id||document.blocks.any{b->previous[b.id]?.kind!=b.kind||previous[b.id]?.mode!=document.layout.mode||(previous[b.id]?.language?:'groovy')!=(b.language?:'groovy')}
+        if(!structural){document.blocks.each{syncCell(previous[it.id],it)};queueLayout();frame.title=document.title+' - AgentSpaces Groovy Console';return}
+        Component focused=KeyboardFocusManager.currentKeyboardFocusManager.focusOwner
+        boolean restore=focused!=null&&SwingUtilities.isDescendingFrom(focused,stack)
         cards.clear();stack.removeAll()
         if(document.layout.mode!='simple')stack.add(insertionBar(0))
         document.blocks.eachWithIndex { b, blockIndex ->
+            Map retained=previous[b.id]
+            if(retained?.block?.is(b)&&retained.kind==b.kind&&retained.mode==document.layout.mode&&(retained.language?:'groovy')==(b.language?:'groovy')){
+                syncCell(retained,b);installDrop(retained.card,blockIndex);stack.add(retained.card);cards[b.id]=retained
+                if(document.layout.mode!='simple')stack.add(insertionBar(blockIndex+1))
+                return
+            }
             def card=new JPanel(new BorderLayout(4,4)); card.background=NotebookTheme.CARD;card.border=BorderFactory.createCompoundBorder(BorderFactory.createEmptyBorder(8,12,8,12),BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(NotebookTheme.LINE),BorderFactory.createEmptyBorder(10,12,10,12)))
             def title = new JTextField(b.title,8);title.background=NotebookTheme.CARD;title.border=BorderFactory.createEmptyBorder(3,2,3,2);title.font=new Font(Font.SANS_SERIF,Font.BOLD,13);title.accessibleContext.accessibleName='Block title'
             changed(title.document) { b.title=title.text; dirty() }
@@ -251,9 +306,9 @@ class WorkspaceWindow {
             def heading=new JPanel(new BorderLayout());heading.background=NotebookTheme.CARD; def bar=new JPanel(new BorderLayout(6,0));bar.background=NotebookTheme.CARD
             def identityBar=new JPanel(new FlowLayout(FlowLayout.LEFT,4,2));identityBar.background=NotebookTheme.CARD
             def cellActions=new JPanel(new FlowLayout(FlowLayout.RIGHT,4,2));cellActions.background=NotebookTheme.CARD
-            def ordinal=NotebookTheme.caption(String.format('%02d',blockIndex+1)+'  /  '+(b.kind=='code'?'GROOVY':b.kind.toUpperCase(Locale.ROOT)));identityBar.add(ordinal);if(document.layout.mode!='simple'){def drag=new JLabel('↕');drag.accessibleContext.accessibleName='Drag to reorder cell';drag.toolTipText='Drag this cell to an insertion bar';installDrag(drag,b.id as String);identityBar.add(drag)};bar.add(identityBar,BorderLayout.WEST);bar.add(title,BorderLayout.CENTER);bar.add(cellActions,BorderLayout.EAST)
+            def ordinal=NotebookTheme.caption(String.format('%02d',blockIndex+1)+'  /  '+(b.kind=='code'?(b.language=='clojure'?'CLOJURE':'GROOVY'):b.kind.toUpperCase(Locale.ROOT)));identityBar.add(ordinal);if(document.layout.mode!='simple'){def drag=new JLabel('↕');drag.accessibleContext.accessibleName='Drag to reorder cell';drag.toolTipText='Drag this cell to an insertion bar';installDrag(drag,b.id as String);identityBar.add(drag)};bar.add(identityBar,BorderLayout.WEST);bar.add(title,BorderLayout.CENTER);bar.add(cellActions,BorderLayout.EAST)
             if (b.kind=='code') {
-                def role=new JComboBox(['setup','action','worker'] as String[]);role.selectedItem=b.role
+                def role=new JComboBox(['setup','action','worker','publish'] as String[]);role.selectedItem=b.role
                 role.accessibleContext.accessibleName='Block role';role.addActionListener { b.role=role.selectedItem;dirty() };role.visible=false
             }
             def collapse=new JCheckBox('Collapse',document.layout.collapsed?.contains(b.id) ?: false)
@@ -275,8 +330,10 @@ class WorkspaceWindow {
                     def enabledItem=new JCheckBoxMenuItem('Include when running notebook',b.enabled)
                     enabledItem.addActionListener{b.enabled=enabledItem.selected;enabled.selected=enabledItem.selected;dirty()};popup.addSeparator();popup.add(enabledItem)
                     if(b.kind=='code'){
+                        def languages=new JMenu('Language')
+                        ['groovy','clojure'].each{language->def item=new JRadioButtonMenuItem(language,(b.language?:'groovy')==language);item.addActionListener{b.language=language;dirty();rebuild()};languages.add(item)};popup.add(languages)
                         def roles=new JMenu('Cell role')
-                        ['setup','action','worker'].each{roleName->def item=new JRadioButtonMenuItem(roleName,b.role==roleName);item.addActionListener{b.role=roleName;dirty()};roles.add(item)}
+                        ['setup','action','worker','publish'].each{roleName->def item=new JRadioButtonMenuItem(roleName,b.role==roleName);item.addActionListener{b.role=roleName;dirty()};roles.add(item)}
                         popup.add(roles)
                     }
                     popup.show(more,0,more.height)
@@ -286,12 +343,13 @@ class WorkspaceWindow {
             heading.addMouseListener(new MouseAdapter(){@Override void mousePressed(MouseEvent e){selectedBlock=b.id}})
             card.add(heading,BorderLayout.NORTH)
             def inner=new JPanel(new BorderLayout());inner.background=NotebookTheme.CARD
-            Map view=[block:b, card:card, state:state]
+            Map view=[block:b, kind:b.kind, mode:document.layout.mode, language:b.language, card:card, state:state, title:title, enabled:enabled, collapse:collapse, inner:inner, heading:heading, sourceRevision:0, resultRevision:0]
             dirtyOutput.add(b.id)
             if (b.kind=='inspector') {
                 def query=new JPanel(new GridLayout(0,2))
+                view.inspectorFields=[:]
                 ['group','space','type'].each { key ->
-                    def field=new JTextField(b.query[key]);field.accessibleContext.accessibleName="Inspector $key"
+                    def field=new JTextField(b.query[key]);view.inspectorFields[key]=field;field.accessibleContext.accessibleName="Inspector $key"
                     field.addFocusListener(new FocusAdapter(){@Override void focusGained(FocusEvent e){selectedBlock=b.id}})
                     changed(field.document) { b.query[key]=field.text;dirty() };query.add(new JLabel(key));query.add(field)
                 }
@@ -300,24 +358,24 @@ class WorkspaceWindow {
                 view.inspector=result;view.busy=false
             } else if (b.kind=='markdown') {
                 def markdown=new JPanel(new CardLayout())
-                def preview=MarkdownView.render(b.source)
+                def preview=MarkdownView.render(b.source,markdownBase())
                 def edit=textArea('Markdown source');edit.text=b.source
                 edit.addFocusListener(new FocusAdapter(){@Override void focusGained(FocusEvent e){selectedBlock=b.id}})
                 preview.addMouseListener(new MouseAdapter(){@Override void mousePressed(MouseEvent e){selectedBlock=b.id}})
-                changed(edit.document){b.source=edit.text;dirty()}
+                changed(edit.document){if(!reconciling){b.source=edit.text;view.sourceRevision=(view.sourceRevision?:0)+1;dirty();queueLayout(b.id as String)}}
                 markdown.add(new JScrollPane(preview),'preview');markdown.add(new JScrollPane(edit),'edit')
                 def markdownTools=new JPanel(new FlowLayout(FlowLayout.LEFT))
                 markdownTools.add(button('Edit Markdown'){((CardLayout)markdown.layout).show(markdown,'edit');edit.requestFocusInWindow()})
-                markdownTools.add(button('Preview'){preview.text=MarkdownView.html(b.source);preview.caretPosition=0;((CardLayout)markdown.layout).show(markdown,'preview');fitMarkdownCells()})
+                markdownTools.add(button('Preview'){preview.text=MarkdownView.html(b.source,markdownBase());preview.caretPosition=0;view.measureKey=null;((CardLayout)markdown.layout).show(markdown,'preview');fitMarkdownCells()})
                 markdownTools.components.toList().each{cellActions.add(it)};inner.add(markdown,BorderLayout.CENTER)
                 view.markdown=preview;view.markdownEditor=edit;view.markdownDeck=markdown
             } else if (b.kind=='note') {
                 def note=textArea('Workspace note');note.text=b.source
                 note.addFocusListener(new FocusAdapter(){@Override void focusGained(FocusEvent e){selectedBlock=b.id}})
-                changed(note.document) { b.source=note.text;dirty() };view.noteEditor=note;inner.add(new JScrollPane(note),BorderLayout.CENTER)
+                changed(note.document) { if(!reconciling){b.source=note.text;view.sourceRevision=(view.sourceRevision?:0)+1;dirty();queueLayout(b.id as String)} };view.noteEditor=note;inner.add(new JScrollPane(note),BorderLayout.CENTER)
             } else {
-                def editor=ConsoleAdapter.editor(b.source)
-                changed(editor.textEditor.document) { b.source=ConsoleAdapter.text(editor);dirty();later{fitCodeCells()} }
+                def editor=ConsoleAdapter.editor(b.source,b.language?:'groovy')
+                changed(editor.textEditor.document) { if(!reconciling&&b.source!=ConsoleAdapter.text(editor)){b.source=ConsoleAdapter.text(editor);view.sourceRevision=(view.sourceRevision?:0)+1;dirty();queueLayout(b.id as String)} }
                 def runBar=new JPanel(new FlowLayout(FlowLayout.LEFT,6,4));runBar.background=NotebookTheme.CARD
                 runBar.add(button('▶ Run') { run(b,editor,false) })
                 runBar.add(button('Selection') { run(b,editor,true) })
@@ -335,10 +393,14 @@ class WorkspaceWindow {
                 out.accessibleContext.accessibleName='Cell result';out.background=NotebookTheme.CARD
                 out.border=BorderFactory.createEmptyBorder(8,12,8,12)
                 def results=new JTabbedPane();results.addTab('Result',new JScrollPane(out));view.resultTabs=results
+                view.objects=new ResultObjectTree();results.addTab('Objects',view.objects)
+                results.addChangeListener{view.resultRevision=(view.resultRevision?:0)+1;queueLayout(b.id as String)}
+                if(kernel.runs[b.id]?.containsKey('result'))view.objects.setSnapshot(SnapshotValues.freeze(kernel.runs[b.id].result))
                 def content=new JPanel();content.layout=new BoxLayout(content,BoxLayout.Y_AXIS);content.background=NotebookTheme.CARD
                 content.add(editor);content.add(results)
                 inner.add(document.layout.mode=='simple'?editor:content,BorderLayout.CENTER)
                 view.out=out;view.editor=editor;view.content=content
+                if(editor instanceof ConsoleAdapter.SyntaxEditor)editor.textEditor.foldManager.addPropertyChangeListener{queueLayout(b.id as String)}
                 ['control F','meta F'].each{key->editor.textEditor.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key),'findNotebook')}
                 editor.textEditor.actionMap.put('findNotebook',new AbstractAction(){@Override void actionPerformed(ActionEvent e){findDialog=new NotebookFindDialog(WorkspaceWindow.this)}})
                 editor.textEditor.addFocusListener(new FocusAdapter(){@Override void focusGained(FocusEvent e){selectedBlock=b.id}})
@@ -354,58 +416,108 @@ class WorkspaceWindow {
                 inner.visible=!collapse.selected
                 def ids=new LinkedHashSet(document.layout.collapsed ?: [])
                 if(collapse.selected)ids.add(b.id);else ids.remove(b.id)
-                document.layout.collapsed=ids.toList();dirty();stack.revalidate()
+                document.layout.collapsed=ids.toList();dirty();queueLayout(b.id as String)
             }
             inner.visible=!collapse.selected
             card.add(inner,BorderLayout.CENTER);card.preferredSize=new Dimension(650,b.kind in ['note','markdown']?330:Math.max(240,Math.min(430,(b.source?:'').readLines().size()*19+160)));card.alignmentX=Component.LEFT_ALIGNMENT
             card.maximumSize=new Dimension(Integer.MAX_VALUE,b.kind in ['note','markdown']?520:480)
             if(document.layout.mode=='simple'){heading.visible=false;card.maximumSize=new Dimension(Integer.MAX_VALUE,Integer.MAX_VALUE);card.preferredSize=new Dimension(650,620)}
+            NotebookScrolling.install(card)
             installDrop(card,blockIndex);stack.add(card);cards[b.id]=view
             if(NotebookCharts.isChart(kernel.runs[b.id]?.result))renderChart(b.id as String,kernel.runs[b.id].result as Map)
             if(document.layout.mode!='simple')stack.add(insertionBar(blockIndex+1))
         }
-        stack.revalidate();stack.repaint();later{fitMarkdownCells()};frame.title=document.title+' - AgentSpaces Groovy Console'
-        notebookChanged?.call()
+        stack.revalidate();stack.repaint();queueLayout();frame.title=document.title+' - AgentSpaces Groovy Console'
+        if(restore&&SwingUtilities.isDescendingFrom(focused,stack))later{focused.requestFocusInWindow()}
+        if(!reconciling)notebookChanged?.call()
     }
-    void fitMarkdownCells(){
-        fitCodeCells()
-        if(stack.width<200)return
-        boolean resized=false
-        cards.values().findAll{it.markdown!=null}.each{view->
-            int width=Math.max(240,stack.width-70)
-            view.markdown.setSize(width,Short.MAX_VALUE)
-            int height=Math.max(250,Math.min(900,view.markdown.preferredSize.height+130))
-            if(view.card.preferredSize.height!=height){view.card.preferredSize=new Dimension(650,height);view.card.maximumSize=new Dimension(Integer.MAX_VALUE,height);resized=true}
+    void syncCell(Map view,Map b){
+        view.block=b
+        if(view.title.text!=b.title)view.title.text=b.title
+        view.enabled.selected=b.enabled
+        boolean collapsed=document.layout.collapsed?.contains(b.id)==true
+        view.collapse.selected=collapsed;view.inner.visible=!collapsed
+        def area=view.editor?.textEditor?:view.markdownEditor?:view.noteEditor
+        if(area!=null&&area.text!=(b.source?:'')){
+            ConsoleAdapter.patchText(area,b.source?:'');view.sourceRevision=(view.sourceRevision?:0)+1
+            if(view.markdown!=null)view.markdown.text=MarkdownView.html(b.source?:'',markdownBase())
+            queueLayout(b.id as String)
+        }
+        if(view.inspectorFields!=null)b.query.each{k,v->if(view.inspectorFields[k].text!=v)view.inspectorFields[k].text=v}
+    }
+    void reconcileDocument(Map next){
+        Map old=document.blocks.collectEntries{[(it.id):it]}
+        reconciling=true
+        try{
+            next.blocks=next.blocks.collect{incoming->
+                Map retained=old[incoming.id]
+                if(retained!=null&&retained.kind==incoming.kind){retained.clear();retained.putAll(incoming);return retained}
+                incoming
+            }
+            document=next;rebuild()
+        }finally{reconciling=false}
+        dirty()
+    }
+    void queueLayout(String id=null){
+        if(id==null)allLayoutDirty=true;else dirtyLayout.add(id)
+        if(viewActive&&!layoutTimer.running)layoutTimer.start()
+    }
+    void fitMarkdownCells(){allLayoutDirty=true;flushLayout()}
+    void fitCodeCells(){allLayoutDirty=true;flushLayout()}
+    static boolean sizeView(JComponent component,int width,int height){
+        if(component.preferredSize.width==width&&component.preferredSize.height==height)return false
+        component.preferredSize=new Dimension(width,height);component.maximumSize=new Dimension(Integer.MAX_VALUE,height);true
+    }
+    void flushLayout(){
+        if(document.layout.mode=='simple'||stack.width<200)return
+        Set<String> ids=allLayoutDirty?new LinkedHashSet<>(cards.keySet()):new LinkedHashSet<>(dirtyLayout)
+        allLayoutDirty=false;dirtyLayout.clear();boolean resized=false
+        ids.each{id->
+            Map v=cards[id];if(v==null)return
+            int width=Math.max(240,stack.width-90)
+            boolean collapsed=document.layout.collapsed?.contains(id)==true
+            int hidden=v.editor instanceof ConsoleAdapter.SyntaxEditor?v.editor.textEditor.foldManager.hiddenLineCount:0
+            List key=[width,v.sourceRevision?:0,v.resultRevision?:0,collapsed,hidden,v.editor?.textEditor?.font,v.resultTabs?.selectedIndex?:0]
+            if(v.measureKey==key)return
+            v.measureKey=key;layoutMeasurements++
+            if(collapsed){resized=sizeView(v.card,650,(int)v.heading.preferredSize.height+38)||resized;return}
+            int height
+            if(v.editor!=null){
+                def source=v.editor.textEditor
+                int lines=Math.max(1,source.document.defaultRootElement.elementCount-hidden)
+                int sourceHeight=Math.max(140,Math.min(1000,lines*source.getFontMetrics(source.font).height+40))
+                sizeView(v.editor,width,sourceHeight)
+                v.out.setSize(width,Short.MAX_VALUE)
+                String selectedResult=v.resultTabs.getTitleAt(v.resultTabs.selectedIndex)
+                int resultHeight=selectedResult=='Chart'?510:selectedResult=='Objects'?360:Math.max(90,Math.min(650,v.out.preferredSize.height+40))
+                sizeView(v.resultTabs,width,resultHeight);height=sourceHeight+resultHeight+85
+            }else if(v.markdown!=null){
+                v.markdown.setSize(width,Short.MAX_VALUE);height=Math.max(250,Math.min(900,v.markdown.preferredSize.height+130))
+            }else height=v.card.preferredSize.height
+            resized=sizeView(v.card,650,height)||resized
         }
         if(resized)stack.revalidate()
     }
-    void fitCodeCells(){
-        if(document.layout.mode=='simple')return
-        cards.values().findAll{it.editor!=null}.each{view->
-            int width=Math.max(240,stack.width-90)
-            def source=view.editor.textEditor
-            int columns=Math.max(20,width.intdiv(Math.max(1,source.getFontMetrics(source.font).charWidth('m' as char))))
-            int lines=(source.text?:'').split('\n',-1).collect{Math.max(1,(int)Math.ceil(it.length()/(double)columns))}.sum() as int
-            int sourceHeight=Math.max(140,Math.min(1000,lines*source.getFontMetrics(source.font).height+40))
-            view.editor.preferredSize=new Dimension(width,sourceHeight);view.editor.maximumSize=new Dimension(Integer.MAX_VALUE,sourceHeight)
-            view.out.setSize(width,Short.MAX_VALUE)
-            int resultHeight=view.resultTabs.indexOfTab('Chart')>=0?510:Math.max(90,Math.min(650,view.out.preferredSize.height+40))
-            view.resultTabs.preferredSize=new Dimension(width,resultHeight);view.resultTabs.maximumSize=new Dimension(Integer.MAX_VALUE,resultHeight)
-            int height=sourceHeight+resultHeight+85
-            view.card.preferredSize=new Dimension(650,height);view.card.maximumSize=new Dimension(Integer.MAX_VALUE,height)
-        }
-        stack.revalidate()
+    void setViewActive(boolean active){
+        if(viewActive==active)return
+        viewActive=active;timer?.delay=active?250:1000
+        if(active)queueLayout();else layoutTimer.stop()
+    }
+    void renewObservations(){
+        if(observations==null||System.currentTimeMillis()-lastRenew<30000)return
+        lastRenew=System.currentTimeMillis();def current=observations
+        background{if(observations?.is(current))current.renew()}
     }
     void run(Map b, Object editor, boolean selected) {
         if(sharedLink!=null&&!sharedLink.runtimeReady){message('The notebook data spaces are still connecting. See the connection status below the editor.');return}
         String selection=selected?ConsoleAdapter.selection(editor):null
-        if(selected && !selection){message('Select some Groovy source first');return}
+        if(selected && !selection){message('Select some source first');return}
         if(peerStarting){footer.text='Peer is starting; run this cell when it is ready.';return}
-        Map snapshot=new LinkedHashMap(b)
+        Map snapshot=new LinkedHashMap(b);snapshot.notebookIdentity=NotebookPublications.context(copyDocument())
         int firstLine=selected?ConsoleAdapter.selectionLine(editor):1
         Closure execute={
             executedSources[snapshot.id]=snapshot.source
-            future(kernel.evaluate(snapshot,selection,firstLine))
+            future(kernel.evaluate(snapshot,selection,firstLine),{},snapshot.id as String)
         }
         if(kernel.runtime==null&&(explicitConfig!=null||document.session.configRef||document.layout.template=='orders'))startSession(execute)
         else execute.call()
@@ -429,6 +541,7 @@ class WorkspaceWindow {
         if(document.layout.mode=='simple'){message('Simple Groovy uses one editor. Open a notebook for multiple cells.');return}
         if(document.blocks.size()>=200){message('Maximum 200 blocks');return}
         Map b=WorkspaceStore.block(kind,kind=='inspector'?'Local inspector':'Untitled '+kind)
+        if(kind=='code'&&document.layout.language=='clojure')b.language='clojure'
         if(kind=='inspector') b.query=[group:target(group),space:target(space),type:target(type),limit:200]
         insertCell(b,index)
     }
@@ -468,6 +581,13 @@ class WorkspaceWindow {
     void addBeaconCell(){insertWorkflow('beacon')}
     void insertWorkflow(String id){
         if(document.layout.mode=='simple'){
+            if(id.startsWith('clj-')){
+                if(document.blocks[0].language!='clojure'){message('Open a Clojure file or block notebook for Clojure recipes.');return}
+                Map recipe=ClojureRecipes.build(id,target(group)?:document.session.defaultGroup,target(space)?:document.layout.browser?.space,workflowPalette.outputSpace.text.trim()).last()
+                def editorDocument=cards[document.blocks[0].id].editor.textEditor.document
+                editorDocument.insertString(editorDocument.length,'\n;; '+recipe.title+'\n'+recipe.source,null);return
+            }
+            if(document.blocks[0].language=='clojure'){message('Use Clojure recipes here, or a block notebook for mixed languages.');return}
             if(!id.startsWith('groovy-')){message('Open a block notebook for AgentSpaces and Data recipes.');return}
             Map recipe=GroovyRecipes.build(id).last()
             Map block=document.blocks.first()
@@ -482,11 +602,13 @@ class WorkspaceWindow {
             String g=target(group)?:document.session.defaultGroup?:document.layout.browser?.group
             String s=target(space)?:document.layout.browser?.space
             String output=workflowPalette.outputSpace.text.trim()
-            if(id.startsWith('data-')&&!output){
+            if((id.startsWith('data-')||id.startsWith('clj-data-'))&&!output){
                 List names=kernel.runtime!=null?kernel.runtime.context(g).group().spaceNames().toList():(document.layout.spaceTypes?.keySet()?.toList()?:[])
                 output=names.find{it!=s}?:s
             }
-            insertCells(RecipeBook.build(id,g,s,output))
+            List<Map> inserted=RecipeBook.build(id,g,s,output)
+            if(id.startsWith('publish-')&&document.publication==null)document.publication=[role:id.substring('publish-'.length()),publishCell:inserted.last().id]
+            insertCells(inserted)
         }catch(Exception e){message(e.message)}
     }
     void move(Map b,int delta) {
@@ -550,7 +672,7 @@ class WorkspaceWindow {
         if(notebookRunning||peerStarting)return
         Closure execute={
             notebookRunning=true;runNotebookButton.enabled=false;notebookState.text='Running…'
-            kernel.runNotebook(document.blocks.collect{new LinkedHashMap(it)}).whenComplete { value,error ->later{
+            kernel.runNotebook(document.blocks.collect{new LinkedHashMap(it)+[notebookIdentity:NotebookPublications.context(copyDocument())]}).whenComplete { value,error ->later{
                 notebookRunning=false;runNotebookButton.enabled=true
                 notebookState.text=error==null?'✓ Notebook complete':'Failed: '+rootCause(error).message
                 if(error==null&&observations!=null){
@@ -575,15 +697,18 @@ class WorkspaceWindow {
         lastReadTarget=nextTarget
         Object selectedId=objects.selectedRow>=0&&objects.selectedRow<objectRows.size()?objectRows[objects.convertRowIndexToModel(objects.selectedRow)].id:null
         objectRows=read.entries
-        if(unchanged){if(objects.selectedRow<0)entries.text=pretty(read);return}
-        List<String> fields=kernel.schemas.resolve(read.type as String).recordComponents.collect{it.name}
+        if(unchanged)return
+        List<String> fields
+        try{fields=kernel.schemas.resolve(read.type as String).recordComponents.collect{it.name}}
+        catch(IllegalArgumentException stale){return} // a stopped/reset worker can invalidate a queued read
         List<String> columns=fields?:['Object']
-        def model=new javax.swing.table.DefaultTableModel(columns as Object[],0){@Override boolean isCellEditable(int row,int col){false}}
-        objectRows.each { row ->model.addRow((fields?fields.collect{field->String.valueOf(recordField(row.value,field)).take(4096)}:[String.valueOf(row.value).take(4096)]) as Object[]) }
-        objects.model=model;objects.autoCreateRowSorter=true
+        boolean newModel=!(objects.model instanceof SpaceTableModel)||(objects.model as SpaceTableModel).columns!=columns
+        def model=newModel?new SpaceTableModel(columns):objects.model as SpaceTableModel
+        model.update(objectRows.collect{it.id.toString()},objectRows.collect{row->fields?fields.collect{field->String.valueOf(recordField(row.value,field)).take(4096)}:[String.valueOf(row.value).take(4096)]})
+        if(newModel){objects.model=model;objects.autoCreateRowSorter=true;(objects.rowSorter as javax.swing.table.TableRowSorter).sortsOnUpdates=true}
         if(selectedId){int row=objectRows.findIndexOf{it.id==selectedId};if(row>=0)objects.setRowSelectionInterval(row,row)}
-        for(int col=0;col<objects.columnCount;col++)objects.columnModel.getColumn(col).preferredWidth=columns[col]=='name'?170:90
-        browserStatus.text=objectRows?"${objectRows.size()} object(s) in ${read.group}/${read.space} · local view":'No matching objects. Run the notebook or add one with + New object.'
+        if(newModel)for(int col=0;col<objects.columnCount;col++)objects.columnModel.getColumn(col).preferredWidth=columns[col]=='name'?170:90
+        browserStatus.text=objectRows?"${objectRows.size()} object(s) in ${read.group}/${read.space} · local view":"No ${read.type.tokenize('.').last()} objects in ${read.group}/${read.space}. Request/reply lanes may be empty. Choose a data space and its matching local type."
         entries.text=pretty(read)
     }
     void spacePopup(MouseEvent event){
@@ -611,6 +736,14 @@ class WorkspaceWindow {
         def providers=new JMenuItem('Insert provider inspection code')
         providers.addActionListener{insertCapability(capability,null)};menu.add(providers)
         menu
+    }
+    void insertCard(Map row){
+        String language=document.blocks.find{it.id==selectedBlock&&it.kind=='code'}?.language?:document.layout.language?:'groovy'
+        Map block=CardSnippets.build(row,language)
+        if(document.layout.mode=='simple'){
+            def editor=cards.values().find{it.editor}?.editor?.textEditor
+            if(editor!=null)editor.document.insertString(editor.document.length,'\n'+block.source,null)
+        }else insertCell(block)
     }
     void insertCapability(CapabilityLabel capability,String query){
         if(document.layout.mode=='simple'){message('Open a notebook to insert a capability cell.');return}
@@ -651,6 +784,7 @@ class WorkspaceWindow {
         if(!target(type)||!(target(type) in kernel.schemas.names())){browserStatus.text='Run the Types cell and select a local record type to browse objects.';return}
         if(browserBusy)return
         String g=target(group),s=target(space),t=target(type)
+        long browserGeneration=kernel.generation
         browserBusy=true
         def active=observations
         boolean scheduled=background {
@@ -659,22 +793,61 @@ class WorkspaceWindow {
                 def c=kernel.schemas.resolve(t)
                 active.watch(g,s,c)
                 Map read=active.read(g,s,c)
-                later { if(observations != null && observations.is(active))renderEntries(read) }
+                later { if(!kernel.closed&&kernel.generation==browserGeneration&&observations != null && observations.is(active))renderEntries(read) }
             } finally { browserBusy=false }
         }
         if(!scheduled)browserBusy=false
     }
+    void sendStatus(String text,boolean error=false){
+        sendFeedback.foreground=error?new Color(0xb33c30):NotebookTheme.MUTED
+        sendFeedback.text=text;footer.text=text
+    }
+    void updateSendTarget(){
+        String t=target(type)
+        sendTarget.text='Target: '+target(group)+' / '+target(space)+'\nLocal type: '+t
+        if(!(t in kernel.schemas.names())){sendFeedback.text='Run the setup/types cell, then choose a local record type in Spaces.';return}
+        List names=kernel.schemas.resolve(t).recordComponents*.name
+        if(!payload.text.trim()||payload.text==generatedPayload){
+            try{generatedPayload=ComposerDrafts.example(kernel.schemas,t);generatedType=t;payload.text=generatedPayload;sendFeedback.text='Fill in these fields: '+names.join(', ')}
+            catch(IllegalArgumentException e){sendFeedback.text=e.message}
+        }else if(generatedType!=t)sendFeedback.text='Payload retained. '+t+' expects '+names.join(', ')+'. Use type fields to replace it.'
+    }
+    void useTypeFields(){
+        try{
+            String next=ComposerDrafts.example(kernel.schemas,target(type))
+            if(payload.text.trim()&&payload.text!=generatedPayload&&JOptionPane.showConfirmDialog(dialogParent,'Replace the edited JSON with fields for the selected type?','Replace payload',JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return
+            generatedPayload=next;generatedType=target(type);payload.text=next
+            sendStatus('Matching draft ready. Fill in values, then Preview / Send.')
+        }catch(Exception e){sendStatus('Not sent: '+(e.message?:e.toString()),true)}
+    }
     void send() {
+        if(sendBusy)return
         String g=target(group),s=target(space),t=target(type),json=payload.text,l=lease.text,tag=tags.text
-        background {
-            requireObservations()
-            Map draft=kernel instanceof IsolatedSession?kernel.draft(g,s,t,json,l,tag):new MessageWorkbench(kernel,observations).draft(g,s,t,json,l,tag)
-            String preview="Peer: ${kernel.runtime.identity().peerId().value()}\nGroup: $g\nSpace: $s\nType: $t\nWrite lease: $l\nTags: $tag\n\n$json\n\nThis submits one write. Remote completion is a separate observation."
-            later {
-                if(JOptionPane.showConfirmDialog(dialogParent,preview.take(8000),'Send entry',JOptionPane.OK_CANCEL_OPTION)==JOptionPane.OK_OPTION)
-                    future(kernel instanceof IsolatedSession?kernel.send(draft):kernel.operation { observations.watch(g,s,kernel.schemas.resolve(t));new MessageWorkbench(kernel,observations).submit(draft) }) { footer.text="Submitted ${draft.operationId}; see Events for local outcome and remote observations" }
+        long generation=kernel.generation
+        sendBusy=true;sendEntryButton.enabled=false;sendStatus('Validating entry…')
+        boolean scheduled=background {
+            try{
+                requireObservations()
+                if(!g||!s||!t)throw new IllegalArgumentException('Choose group, space and local type in Spaces first')
+                Map draft=kernel instanceof IsolatedSession?kernel.draft(g,s,t,json,l,tag):new MessageWorkbench(kernel,observations).draft(g,s,t,json,l,tag)
+                String preview="Group: $g\nSpace: $s\nType: $t\nWrite lease: $l\nTags: $tag\n\n$json\n\nConfirm one explicit write. Remote completion is observed separately."
+                later{
+                    if(kernel.generation!=generation||target(group)!=g||target(space)!=s||target(type)!=t||payload.text!=json||lease.text!=l||tags.text!=tag){
+                        sendBusy=false;sendEntryButton.enabled=true;sendStatus('Not sent: target, payload or context changed. Preview the draft again.',true);return
+                    }
+                    if(JOptionPane.showConfirmDialog(dialogParent,preview.take(8000),'Send entry',JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION){sendBusy=false;sendEntryButton.enabled=true;sendStatus('Send cancelled. Draft retained.');return}
+                    def result=kernel instanceof IsolatedSession?kernel.send(draft):kernel.operation{observations.watch(g,s,kernel.schemas.resolve(t));new MessageWorkbench(kernel,observations).submit(draft)}
+                    result.whenComplete{value,error->later{
+                        sendBusy=false;sendEntryButton.enabled=true
+                        if(error!=null){ConsoleLog.error('Entry submission failed',error);sendStatus('Send failed: '+rootCause(error).message+' Check Events before retrying; no automatic resend occurred.',true)}
+                        else{sendStatus('Locally accepted · operation '+value.operationId+'. Remote completion is a separate observation.');if(observations!=null&&target(group)==g&&target(space)==s&&target(type)==t)browse()}
+                    }}
+                }
+            }catch(Exception e){
+                later{sendBusy=false;sendEntryButton.enabled=true;sendStatus('Not sent: '+(rootCause(e).message?:e.toString()).take(1000),true)}
             }
         }
+        if(!scheduled){sendBusy=false;sendEntryButton.enabled=true;sendStatus('Not sent: workspace tools are busy. Try Preview again.',true)}
     }
     void startSession(Closure after = {}) {
         if(sharedLink!=null&&explicitConfig==null){message('Notebook connection metadata has not arrived yet.');return}
@@ -768,14 +941,14 @@ class WorkspaceWindow {
     }
     void save(boolean choose) {
         if(file==null||choose){
-            def chooser=chooserFactory.call(file?.toAbsolutePath()?.parent);chooser.selectedFile=file?.toFile()?:new File('workspace.agconsole.json')
+            def chooser=chooserFactory.call(file?.toAbsolutePath()?.parent);chooser.selectedFile=file?.toFile()?:new File(document.layout.mode=='simple'?(document.blocks[0].language=='clojure'?'script.clj':'script.groovy'):'workspace.agconsole.json')
             if(chooser.showSaveDialog(dialogParent)!=JFileChooser.APPROVE_OPTION)return
             Path next=chooser.selectedFile.toPath().toAbsolutePath()
             if(Files.exists(next)&&next!=file&&JOptionPane.showConfirmDialog(dialogParent,'Replace existing workspace?','Save',JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return
             file=next
         }
         Map snapshot=copyDocument();long version=revision;Path destination=file
-        persist {if(destination.fileName.toString().endsWith('.groovy')&&snapshot.layout.mode=='simple')store.saveText(destination,snapshot.blocks[0].source as String);else store.save(destination,snapshot);Files.deleteIfExists(WorkspaceStore.recovery(destination));later{savedRevision=version;notebookChanged?.call();footer.text="Saved $destination"}}
+        persist {if((destination.fileName.toString().endsWith('.groovy')||destination.fileName.toString().endsWith('.clj'))&&snapshot.layout.mode=='simple')store.saveText(destination,snapshot.blocks[0].source as String);else store.save(destination,snapshot);Files.deleteIfExists(WorkspaceStore.recovery(destination));later{savedRevision=version;notebookChanged?.call();footer.text="Saved $destination"}}
     }
     Map displayForExport(){
         Map buffers=[:]
@@ -794,7 +967,9 @@ class WorkspaceWindow {
     }
     Map captureHtmlState(Map doc,Map display){
         display.runs.each{id,run->if(run.containsKey('result'))run.result=SnapshotValues.freeze(run.result)}
-        kernel instanceof IsolatedSession?kernel.capture(doc,display):NotebookSnapshot.capture(doc,display,kernel,observations)
+        Map captured=kernel instanceof IsolatedSession?kernel.capture(doc,display):NotebookSnapshot.capture(doc,display,kernel,observations)
+        captured.markdownBase=markdownBase().toString()
+        captured
     }
     void writeHtml(Path destination,Map doc,Map display){
         Map snapshot=captureHtmlState(doc,display)
@@ -847,7 +1022,7 @@ class WorkspaceWindow {
         if(closing)return false
         if(sharedLink!=null&&!sharedLink.pending&&!sharedLink.conflict&&CollaborationSession.documentHash(copyDocument())==sharedLink.baseHash)savedRevision=revision
         if(revision!=savedRevision&&JOptionPane.showConfirmDialog(dialogParent,'Close and keep a recovery copy of unsaved edits?','Close workspace',JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return false
-        closing=true;timer.stop();recoveryTimer.stop();browseTimer.stop()
+        closing=true;timer.stop();layoutTimer.stop();recoveryTimer.stop();browseTimer.stop()
         Map snapshot=copyDocument();Path recovery=recoveryPath()
         persist {
             if(revision!=savedRevision)store.save(recovery,snapshot)
@@ -858,39 +1033,42 @@ class WorkspaceWindow {
         true
     }
     private void tick() {
+        renewObservations()
+        if(!viewActive)return
         undoDeleteButton.enabled=!deletedCells.empty
         String executing=kernel.evaluatingBlock
         Map current=executing?document.blocks.find{it.id==executing}:null
         runningCell.text=current?(kernel.unresponsive?'Not responding: '+current.title+' · Force stop worker':'Executing: '+current.title):'Idle · '+statuses.values().count{it=='active'}+' active cell(s)'
         runningCell.foreground=current?NotebookTheme.GREEN:NotebookTheme.MUTED
         def executionBuffer=output['__execution__']
-        if(executionBuffer!=null&&dirtyOutput.remove('__execution__')){synchronized(executionBuffer){executionOutput.text=executionBuffer.toString()}}
+        if(executionBuffer!=null&&dirtyOutput.remove('__execution__')){String text;synchronized(executionBuffer){text=executionBuffer.toString()};updateOutput(executionOutput,text,true)}
         def sessionBuffer=output['__session__']
-        if(sessionBuffer!=null&&dirtyOutput.remove('__session__')){String text;synchronized(sessionBuffer){text=sessionBuffer.toString()};if(diagnostics.text!=text)diagnostics.text=text}
+        if(sessionBuffer!=null&&dirtyOutput.remove('__session__')){String text;synchronized(sessionBuffer){text=sessionBuffer.toString()};updateOutput(diagnostics,text,false)}
+        boolean changedTypes=document.blocks.any { candidate -> kernel.declarations.containsKey(candidate.id) && kernel.declarations[candidate.id]!=candidate.source }
         cards.each { id,v ->
             String state=statuses[id]?:'idle'
             if(executedSources.containsKey(id)&&executedSources[id]!=v.block.source)state+=' · edited since run'
-            boolean changedTypes=document.blocks.any { candidate -> kernel.declarations.containsKey(candidate.id) && kernel.declarations[candidate.id]!=candidate.source }
             if(changedTypes && v.block.kind=='code')state+=' · types changed; reset required'
             if(state=='failed'&&kernel.scopes[id]?.size()>0)state+=' · previous worker active'
             v.card.background=id==kernel.evaluatingBlock?NotebookTheme.LAVENDER:NotebookTheme.CARD
             v.state.text=state.replace(' · edited since run',' · edited').replace(' · types changed; reset required',' · reset needed');v.state.toolTipText=state
-            if(v.out!=null&&dirtyOutput.remove(id)){String text;def buffer=output[id];if(buffer==null)text='';else synchronized(buffer){text=buffer.toString()};if(v.out.text!=text){v.out.text=text;v.out.caretPosition=0;fitCodeCells()}}
+            if(v.out!=null&&dirtyOutput.remove(id)){String text;def buffer=output[id];if(buffer==null)text='';else synchronized(buffer){text=buffer.toString()};if(v.out.text!=text){updateOutput(v.out,text,false);v.resultRevision=(v.resultRevision?:0)+1;queueLayout(id as String)}}
         }
+        rolePanel.refresh()
+        publicationPanel.refresh()
         List<String> names=kernel.schemas.names()
         if(names!=knownTypes){String selected=target(type);knownTypes=names;type.removeAllItems();names.each{type.addItem(it)};if(selected)type.selectedItem=selected;else if(document.layout.browser?.type in names)type.selectedItem=document.layout.browser.type}
         def active=observations
         if(active==null||pause.selected)return
-        if(!browserBusy && System.currentTimeMillis()-lastBrowseRefresh>=1000 && target(type) in kernel.schemas.names() && target(group) && target(space)){lastBrowseRefresh=System.currentTimeMillis();browse()}
+        if(toolsPanel.showing && !browserBusy && System.currentTimeMillis()-lastBrowseRefresh>=1000 && target(type) in kernel.schemas.names() && target(group) && target(space)){lastBrowseRefresh=System.currentTimeMillis();browse()}
         long now=System.currentTimeMillis()
         if(snapshotBusy&&now-snapshotStarted>2000)footer.text='Observation timed out. Last local view remains visible; no operation resends.'
-        if(!snapshotBusy&&now-lastRefresh>=1000&&now>=nextSnapshotAt){
+        if((toolsPanel.showing||explorerPanel.showing)&&!snapshotBusy&&now-lastRefresh>=1000&&now>=nextSnapshotAt){
             snapshotBusy=true;snapshotStarted=now;lastRefresh=now
             boolean scheduled=background {
                 try {
                     Map snap=active.snapshot();Map history=active.events()
                     snapshotBackoff=1000;nextSnapshotAt=0
-                    if(now-lastRenew>=30000){active.renew();lastRenew=now}
                     later {
                         if(observations != null && observations.is(active)){
                             renderTree(snap)
@@ -921,8 +1099,24 @@ class WorkspaceWindow {
             if(!scheduled)v.busy=false
         }
     }
+    void showCard(Map row,boolean reveal){
+        selectedCard=row
+        cardDetails.text=row.kind.capitalize()+'Card · '+row.title+'\nGroup: '+row.group+'\nIssuer: '+row.issuer+'\nSpace bindings: '+(row.spaces?row.spaces.join(', '):'None declared')+'\n\n'+pretty(row.card)
+        cardDetails.caretPosition=0
+        if(reveal){onCardInspection.call();if(toolsPanel instanceof JTabbedPane)((JTabbedPane)toolsPanel).selectedComponent=cardDetailsPanel}
+    }
+    void browseCard(){
+        Map row=selectedCard;if(row==null)return
+        if(!row.browseSpace){footer.text='This card has no browsable space binding.';return}
+        group.selectedItem=row.group;space.selectedItem=row.browseSpace
+        if(row.browseType in kernel.schemas.names())type.selectedItem=row.browseType
+        else{type.selectedItem='';browserStatus.text='Register the card wire type locally to browse: '+(row.browseType?:'no entry type declared')}
+        if(toolsPanel instanceof JTabbedPane)((JTabbedPane)toolsPanel).selectedIndex=0
+        if(row.browseType in kernel.schemas.names())browse()
+    }
     void renderTree(Map snapshot) {
-        String fp=snapshot.groups.toString()
+        cardBrowser.update(snapshot);onDiscovery.call(cardBrowser.total)
+        String fp=snapshot.groups.collect{[name:it.name,members:it.members,ads:it.ads,spaces:it.spaces]}.toString()
         if(fp==treeFingerprint)return
         treeFingerprint=fp
         def root=new DefaultMutableTreeNode('Peer '+snapshot.peer)
@@ -973,12 +1167,14 @@ class WorkspaceWindow {
     }
     void handleEvent(Map event) {
         if(event.generation!=null && event.generation!=kernel.generation)return
+        if(event.state=='failed')onFailure.call(event)
         if(event.block){
             if(event.state){statuses[event.block as String]=event.state as String;later{notebookChanged?.call()}}
             if(event.output){append(event.block as String,event.output as String);append('__execution__',event.output as String)}
             if(event.state in ['failed','cancelled']){
                 def writer=new StringWriter();event.error?.printStackTrace(new PrintWriter(writer));append(event.block as String,writer.toString());append('__execution__',writer.toString())
             }
+            if(event.state in ['succeeded','active']&&event.containsKey('result')){Object snapshot=SnapshotValues.freeze(event.result);later{cards[event.block]?.objects?.setSnapshot(snapshot);outputObjects.setSnapshot(snapshot)}}
             if(event.state in ['succeeded','active']&&NotebookCharts.isChart(event.result)){later{renderChart(event.block as String,event.result as Map)}}
             if(event.state in ['succeeded','active']&&event.result!=null){String result='\nResult: '+(NotebookCharts.isChart(event.result)?'Chart: '+event.result.title:String.valueOf(event.result))+'\n';append(event.block as String,result);append('__execution__',result)}
         } else if(event.message)append('__session__',(event.message as String)+'\n')
@@ -1008,7 +1204,14 @@ class WorkspaceWindow {
             tabs.selectedComponent=panel
             fitCodeCells();view.card.revalidate();stack.revalidate()
             later{if(cards[id]?.is(view)){SwingUtilities.getWindowAncestor(stack)?.validate();SwingUtilities.getWindowAncestor(stack)?.validate();if(selectedBlock==id)view.resultTabs.scrollRectToVisible(new Rectangle(0,0,view.resultTabs.width,view.resultTabs.height))}}
-        }catch(Exception e){append(id,'Chart could not be rendered: '+e.message+'\n')}
+        }catch(Exception e){onFailure.call([block:id,error:e]);append(id,'Chart could not be rendered: '+e.message+'\n')}
+    }
+    static void updateOutput(javax.swing.text.JTextComponent area,String text,boolean follow){
+        String before=area.text;if(before==text)return
+        boolean bottom=area.caretPosition>=before.length()-1
+        if(text.startsWith(before))area.document.insertString(area.document.length,text.substring(before.length()),null)
+        else ConsoleAdapter.patchText(area,text)
+        if(follow&&bottom)area.caretPosition=area.document.length
     }
     void append(String id,String text) {
         def buffer=output.computeIfAbsent(id){new StringBuilder()}
@@ -1035,24 +1238,24 @@ class WorkspaceWindow {
     }
     static String target(JComboBox combo){String.valueOf(combo.editor.item?:'')}
     static void changed(javax.swing.text.Document d,Closure callback){d.addDocumentListener(new DocumentListener(){void insertUpdate(DocumentEvent e){callback.call()};void removeUpdate(DocumentEvent e){callback.call()};void changedUpdate(DocumentEvent e){callback.call()}})}
-    void dirty(){if(revision==savedRevision||revision==recoveredRevision)dirtySince=System.currentTimeMillis();revision++;notebookChanged?.call()}
+    void dirty(){if(reconciling)return;if(revision==savedRevision||revision==recoveredRevision)dirtySince=System.currentTimeMillis();revision++;notebookChanged?.call()}
     Map copyDocument(){WorkspaceStore.JSON.readValue(WorkspaceStore.JSON.writeValueAsBytes(document),Map)}
     void requireObservations(){if(observations==null)throw new IllegalStateException('Start Session first')}
     void message(String text){JOptionPane.showMessageDialog(dialogParent,text,'AgentSpaces Groovy Console',JOptionPane.INFORMATION_MESSAGE)}
-    void future(CompletableFuture f,Closure success={}){f.whenComplete{v,e->later{if(e!=null){ConsoleLog.error('Notebook operation failed',e);message(rootCause(e).message?:e.toString())}else success.call()}}}
+    void future(CompletableFuture f,Closure success={},String block=null){f.whenComplete{v,e->later{if(e!=null){ConsoleLog.error('Notebook operation failed',e);onFailure.call([block:block,error:rootCause(e)]);message(rootCause(e).message?:e.toString())}else success.call()}}}
     void persist(Closure action){
         persistence.submit{try{action.call()}catch(Throwable e){ConsoleLog.error('Notebook save failed',e);later{footer.text='Save failed: '+rootCause(e).message;closing=false;recoveredRevision=-1;timer.start();recoveryTimer.start()}}}
     }
     boolean background(Closure action){
         if(!jobs.tryAcquire()){footer.text='Tool busy; wait for an outstanding operation to finish.';return false}
         try {
-            io.submit{try{action.call()}catch(Throwable e){ConsoleLog.error('Workspace tool failed',e);later{footer.text=rootCause(e).message?:e.toString();append('__session__',footer.text+'\n')}}finally{jobs.release()}}
+            io.submit{try{action.call()}catch(Throwable e){ConsoleLog.error('Workspace tool failed',e);onFailure.call([error:rootCause(e)]);later{footer.text=rootCause(e).message?:e.toString();append('__session__',footer.text+'\n')}}finally{jobs.release()}}
             true
         }catch(RejectedExecutionException ignored){jobs.release();false}
     }
     void control(Closure action){
         // User lifecycle actions remain available while data readers exhaust their budget.
-        io.submit{try{action.call()}catch(Throwable e){ConsoleLog.error('Workspace tool failed',e);later{footer.text=rootCause(e).message?:e.toString();append('__session__',footer.text+'\n')}}}
+        io.submit{try{action.call()}catch(Throwable e){ConsoleLog.error('Workspace tool failed',e);onFailure.call([error:rootCause(e)]);later{footer.text=rootCause(e).message?:e.toString();append('__session__',footer.text+'\n')}}}
     }
     static Throwable rootCause(Throwable e){while(e.cause!=null&&e.cause!=e)e=e.cause;e}
     static void later(Closure action){SwingUtilities.invokeLater(action as Runnable)}

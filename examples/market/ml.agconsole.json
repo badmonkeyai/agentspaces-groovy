@@ -1,0 +1,103 @@
+{
+  "formatVersion": 1,
+  "id": "6f24e67f-0e57-45d2-82d7-cd1cbd3f2b65",
+  "title": "Clojure market \u00b7 ml",
+  "session": {
+    "defaultGroup": "market",
+    "configRef": "ml.yaml"
+  },
+  "layout": {
+    "mode": "stack",
+    "language": "clojure",
+    "browser": {
+      "group": "market",
+      "space": "evaluation",
+      "type": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Evaluation"
+    },
+    "spaceTypes": {
+      "bars": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Bar",
+      "features": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Feature",
+      "evaluation": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Evaluation",
+      "data-requests": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$AssetResult",
+      "models": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$PredictionResult"
+    },
+    "serve": {
+      "waitFor": [
+        {
+          "space": "features",
+          "type": "ai.badmonkey.agentspaces.groovy.console.market.MarketProtocol$Feature",
+          "minCount": 90
+        },
+        {
+          "asset": "synthetic-market-features"
+        }
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "id": "93e9fcb6-a38c-4a4f-9f84-daed183268e9",
+      "kind": "markdown",
+      "title": "ML: chronological evaluation and a ModelCard",
+      "source": "# Clojure stock analysis: ML\nThree independent AgentSpaces peers exchange typed data and tasks over TCP.\nRun Operations, then Data, then ML. Keep the service cells active. If a cell returns\n**not ready**, run the upstream notebook and retry. Opening a notebook runs nothing.\n\nAll bars are seeded synthetic data for fictional ALFA, BRAV and CHAR symbols.\nThese are not live prices, a backtest, or evidence of a profitable strategy.\nThe experiment predicts the sign of the next synthetic daily return. Trailing\nfeatures use only prices/volumes available on the feature day. Training uses\nfeature days before 25; holdout uses days 25\u201334 across the same three symbols.\nInspect the baseline, confusion counts and all 30 held-out predictions.\n\nUse Space Details to inspect `bars`, `features`, and `evaluation` with the matching\ntype. Request/reply lanes may be empty. Clojure cells retain definitions within\ntheir notebook worker. Results can be expanded in the Objects tab.\n",
+      "role": "action",
+      "enabled": true
+    },
+    {
+      "id": "a51771e0-ccab-4b88-b5b3-74256f77673c",
+      "kind": "code",
+      "title": "Imports and shared contracts",
+      "source": ";; Shared Java wire records and runtime types; evaluate setup before individual cells.\n(import '(java.time Duration) '(java.util UUID))\n(import '(ai.badmonkey.agentspaces.api.space Lease Template Matchers))\n(import '(ai.badmonkey.agentspaces.groovy.console MarketServices NotebookCharts))\n(import '(ai.badmonkey.agentspaces.groovy.console.market\n          MarketProtocol$Bar MarketProtocol$Feature MarketProtocol$AssetQuery\n          MarketProtocol$AssetResult MarketProtocol$PredictionRequest\n          MarketProtocol$PredictionResult MarketProtocol$Evaluation))\n(doseq [wire [MarketProtocol$Bar MarketProtocol$Feature MarketProtocol$AssetQuery\n             MarketProtocol$AssetResult MarketProtocol$PredictionRequest\n             MarketProtocol$PredictionResult MarketProtocol$Evaluation]]\n  (.register console wire))\n(def g (aspace-group \"market\"))\n(def lease (Lease/of (Duration/ofMinutes 30)))\n{:status \"types registered\"}\n\n(require '[clojure.walk :as walk])\n(import '(com.fasterxml.jackson.databind ObjectMapper))\n(import '(org.tribuo MutableDataset Example))\n(import '(org.tribuo.classification Label LabelFactory))\n(import '(org.tribuo.classification.dtree CARTClassificationTrainer))\n(import '(org.tribuo.classification.dtree.impurity GiniIndex))\n(import '(org.tribuo.impl ArrayExample))\n(import '(org.tribuo.provenance SimpleDataSourceProvenance))\n(def training-rows nil)\n(def market-model nil)\n(def metrics nil)\n(def pending-query (atom nil))\n(def feature-names (into-array String [\"momentum\" \"volatility\" \"volumeRatio\"]))\n(defn values [row] (double-array [(:momentum row) (:volatility row) (:volumeRatio row)]))\n{:status \"ML setup ready\"}\n\n;; Immutable typed field matching through the Java API.\n(defn matching [type fields]\n  (reduce (fn [template [field value]] (.where template (name field) (Matchers/eq value)))\n          (Template/of type) fields))\n",
+      "role": "setup",
+      "enabled": true,
+      "language": "clojure"
+    },
+    {
+      "id": "9a1e9687-6534-4f76-b440-772bf8830311",
+      "kind": "code",
+      "title": "Discover and request the upstream dataset",
+      "source": ";; Check content first; a cold fleet is a normal not-ready result.\n(def training-rows nil)\n(def market-model nil)\n(def metrics nil)\n(if-let [card (MarketServices/findAsset g)]\n  (if (= 90 (count (.readAll (.space g \"features\") (Template/of MarketProtocol$Feature) 200)))\n    (let [lane (.space g \"data-requests\") now (System/currentTimeMillis)]\n      (when (or (nil? @pending-query) (> now (:expires @pending-query)))\n        (reset! pending-query {:id (str (UUID/randomUUID)) :expires (+ now 30000)})\n        (.write lane (MarketProtocol$AssetQuery. (:id @pending-query) (.asset card))\n                     (Lease/of (Duration/ofSeconds 30))\n                     {(.get (.access card) \"requestTag\") (.get (.access card) \"requestTagValue\")}))\n      (if-let [reply (.orElse (.read lane (matching MarketProtocol$AssetResult {:requestId (:id @pending-query)})\n                                    (Duration/ofSeconds 1)) nil)]\n        (do\n          (def training-rows (vec (sort-by (juxt :day :symbol)\n            (mapv (fn [row] (into {} (map (fn [[k v]] [(keyword k) v]) row)))\n                  (.readValue (ObjectMapper.) (.rowsJson reply) java.util.List)))))\n          (assert (= 90 (count training-rows)))\n          (assert (every? #(and (number? (:day %)) (number? (:momentum %))\n                                (number? (:volatility %)) (number? (:volumeRatio %))\n                                (contains? #{0 1} (:up %))) training-rows))\n          {:status \"ready\" :request-id (:id @pending-query) :rows (count training-rows)\n           :preview (vec (take 5 training-rows))})\n        {:status \"not ready\" :next \"Data has not replied yet; keep its worker active and rerun.\"}))\n    {:status \"not ready\" :next \"Wait for 90 feature records to replicate, then rerun.\"})\n  {:status \"not ready\" :next \"Run Data through Publish features and serve AssetCard, then rerun.\"})\n",
+      "role": "action",
+      "enabled": true,
+      "language": "clojure"
+    },
+    {
+      "id": "2a16e343-7807-48c6-9320-a9a6e9e6c30d",
+      "kind": "code",
+      "title": "Train Tribuo CART and inspect a chronological holdout",
+      "source": "(if (seq training-rows)\n  (let [train (filterv #(< (:day %) 25) training-rows)\n        test (filterv #(>= (:day %) 25) training-rows)\n        factory (LabelFactory.)\n        dataset (MutableDataset. (SimpleDataSourceProvenance. \"Seeded synthetic stocks: earlier days\" factory) factory)]\n    (assert (= 60 (count train)))\n    (assert (= 30 (count test)))\n    (assert (< (apply max (map :day train)) (apply min (map :day test))))\n    (doseq [row train]\n      (.add dataset (ArrayExample. (Label. (if (= 1 (:up row)) \"UP\" \"DOWN\")) feature-names (values row))))\n    (def market-model (.train (CARTClassificationTrainer. 3 (float 3) (float 0) (float 1) false (GiniIndex.) (long 42)) dataset))\n    (def evaluation\n      (mapv (fn [row]\n        (let [label (.getLabel (.getOutput (.predict market-model (ArrayExample. LabelFactory/UNKNOWN_LABEL feature-names (values row)))))\n              prediction (int (if (= label \"UP\") 1 0))]\n          (MarketProtocol$Evaluation. (:symbol row) (int (:day row)) (int (:up row)) prediction (= prediction (:up row))))) test))\n    (let [tp (count (filter #(and (= 1 (.actual %)) (= 1 (.predicted %))) evaluation))\n          tn (count (filter #(and (= 0 (.actual %)) (= 0 (.predicted %))) evaluation))\n          fp (count (filter #(and (= 0 (.actual %)) (= 1 (.predicted %))) evaluation))\n          fn-count (count (filter #(and (= 1 (.actual %)) (= 0 (.predicted %))) evaluation))\n          majority (if (> (count (filter #(= 1 (:up %)) train)) (/ (count train) 2)) 1 0)]\n      (def metrics {:trainingRows (count train) :holdoutRows (count test)\n                    :accuracy (/ (+ tp tn) (double (count test)))\n                    :baselineAccuracy (/ (count (filter #(= majority (:up %)) test)) (double (count test)))\n                    :truePositive tp :trueNegative tn :falsePositive fp :falseNegative fn-count\n                    :limitation \"Synthetic observations, chronological holdout, not a trading strategy\"}))\n    ;; Keep the holdout evidence in a shared, browsable space. Replace this demo's old rows.\n    (let [lane (.space g \"evaluation\")]\n      (doseq [old (.readAll lane (Template/of MarketProtocol$Evaluation) 200)]\n        (let [taken (.take lane (matching MarketProtocol$Evaluation {:symbol (.symbol old) :day (.day old)})\n                           (Lease/of (Duration/ofSeconds 5)) (Duration/ofMillis 100))]\n          (when (.isPresent taken) (.complete lane (.get taken)))))\n      (doseq [row evaluation] (.write lane row (Lease/of (Duration/ofMinutes 10)))))\n    {:metrics metrics :holdout-predictions evaluation})\n  {:status \"not ready\" :next \"Rerun the dataset request until ready, then train.\"})\n",
+      "role": "action",
+      "enabled": true,
+      "language": "clojure"
+    },
+    {
+      "id": "1891e937-f41f-448a-8117-927a2752852e",
+      "kind": "code",
+      "title": "Compare measured model accuracy with the baseline",
+      "source": "(if metrics\n  (let [spec (NotebookCharts/plot \"bar\" \"Synthetic chronological holdout: 30 observations\"\n                [\"CART\" \"Training-majority baseline\"] [(:accuracy metrics) (:baselineAccuracy metrics)])]\n    (.put spec \"renderer\" \"xchart\")\n    (.put spec \"yMin\" 0.0)\n    (.put spec \"yMax\" 1.0)\n    (.put spec \"yAxisTitle\" \"Accuracy\")\n    spec)\n  {:status \"not ready\" :next \"Train and inspect the holdout evidence first.\"})\n",
+      "role": "action",
+      "enabled": true,
+      "language": "clojure"
+    },
+    {
+      "id": "8d7f3977-cacd-4776-b936-c8e3b8f847fd",
+      "kind": "code",
+      "title": "Serve ModelCard",
+      "source": "(if market-model\n  (let [trained market-model names (aclone feature-names)]\n    (MarketServices/model console g metrics\n      (fn [request]\n        (let [features [(.momentum request) (.volatility request) (.volumeRatio request)]]\n          (if (every? #(Double/isFinite (double %)) features)\n            (let [example (ArrayExample. LabelFactory/UNKNOWN_LABEL names (double-array features))\n                  label (.getLabel (.getOutput (.predict trained example)))]\n              (MarketProtocol$PredictionResult. (.requestId request) MarketServices/MODEL\n                 (int (if (= label \"UP\") 1 0)) label))\n            (MarketProtocol$PredictionResult. (.requestId request) MarketServices/MODEL -1 \"INVALID_FEATURES\")))))\n    {:status \"ModelCard and prediction worker active\" :model MarketServices/MODEL :metrics metrics})\n  {:status \"not ready\" :next \"Train the model first.\"})\n",
+      "role": "publish",
+      "enabled": true,
+      "language": "clojure",
+      "publication": {
+        "kind": "model",
+        "name": "market-direction-cart",
+        "group": "market"
+      }
+    }
+  ],
+  "publication": {
+    "role": "model",
+    "name": "market-direction-cart",
+    "publishCell": "8d7f3977-cacd-4776-b936-c8e3b8f847fd",
+    "version": "synthetic-v1"
+  }
+}

@@ -24,7 +24,7 @@ class WorkflowPalette extends JPanel {
         }
         recipes=new JTree(root);recipes.rootVisible=false;recipes.showsRootHandles=true
         recipes.selectionModel.selectionMode=TreeSelectionModel.SINGLE_TREE_SELECTION
-        recipes.accessibleContext.accessibleName='Recipe Book: AgentSpaces Features, Data Recipes, Groovy Recipes, Connect, Charts'
+        recipes.accessibleContext.accessibleName='Recipe Book: AgentSpaces Features, Data Recipes, Groovy Recipes, Clojure recipes, Connect, Charts'
         add(new JScrollPane(recipes),BorderLayout.CENTER)
         description.editable=false;description.lineWrap=true;description.wrapStyleWord=true;description.font=UIManager.getFont('Label.font');description.rows=3;description.background=NotebookTheme.PAPER
         insert=WorkspaceWindow.button('Insert recipe'){Map entry=selectedRecipe();if(entry!=null)onInsert.call(entry.id)}
@@ -35,7 +35,7 @@ class WorkflowPalette extends JPanel {
         recipes.addTreeSelectionListener{
             Map entry=selectedRecipe();insert.enabled=entry!=null
             description.text=entry?.summary?:'Expand a category and select an example. Inserting does not execute code.'
-            outputTarget.visible=entry?.category=='Data Recipes';revalidate()
+            outputTarget.visible=entry?.category in ['Data Recipes','Clojure Data'];revalidate()
         }
         recipes.addMouseListener(new MouseAdapter(){@Override void mouseClicked(MouseEvent e){if(e.clickCount==2&&recipes.getPathForLocation(e.x,e.y)!=null&&selectedRecipe()!=null)insert.doClick()}})
         recipes.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke('ENTER'),'insertRecipe')

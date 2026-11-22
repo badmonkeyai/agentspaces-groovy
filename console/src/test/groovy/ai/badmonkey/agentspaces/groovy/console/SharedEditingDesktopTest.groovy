@@ -68,10 +68,15 @@ class SharedEditingDesktopTest {
                 guest.collaboration.tick()
             }
             ConsolePeerTest.until{shared.sharedLink.pending?.request!=null}
-            SwingUtilities.invokeAndWait{host.collaboration.tick()}
-            ConsolePeerTest.until{host.collaboration.handledEdits.size()>=2}
-            SwingUtilities.invokeAndWait{guest.collaboration.tick()}
-            ConsolePeerTest.until{shared.sharedLink.conflict==true}
+            String conflictingRequest=shared.sharedLink.pending.request
+            ConsolePeerTest.until{
+                SwingUtilities.invokeAndWait{host.collaboration.tick()}
+                host.collaboration.handledEdits.any{it.endsWith('/'+conflictingRequest)}
+            }
+            ConsolePeerTest.until{
+                SwingUtilities.invokeAndWait{guest.collaboration.tick()}
+                shared.sharedLink.conflict==true
+            }
             assertThat(shared.document.blocks[0].source).isEqualTo('total = 4 // guest draft')
             assertThat(host.active().document.blocks[0].source).isEqualTo('total = 3 // owner concurrent')
         }finally{SwingUtilities.invokeAndWait{guest?.dispose();host?.dispose()}}

@@ -1,0 +1,82 @@
+{
+  "id": "d3021ede-030c-4597-b782-309bcb29ec7e",
+  "title": "Readiness · report",
+  "session": {
+    "defaultGroup": "readiness",
+    "configRef": "report.yaml"
+  },
+  "layout": {
+    "browser": {
+      "group": "readiness",
+      "space": "data-requests",
+      "type": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$AssetResult"
+    },
+    "mode": "stack",
+    "spaceTypes": {
+      "shipments": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
+      "assets": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
+      "data-requests": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$AssetResult",
+      "models": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$PredictionResult",
+      "model-evaluation": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$EvaluationResult"
+    },
+    "serve": {
+      "waitFor": [
+        {
+          "asset": "logistics-readiness"
+        },
+        {
+          "model": "readiness-cart"
+        }
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "id": "0dc58679-b4a0-4b84-8ee9-35b6ab6af232",
+      "kind": "markdown",
+      "title": "Compose published cards",
+      "source": "# Dispatch brief: compose an AssetCard and a ModelCard\nRun Operations → Data → ML → **Report**. Keep Data and ML's final Publish cells active.\nThis fourth peer has no dataset or model of its own. It discovers the signed data and model\ncontracts, requests a 32-row snapshot from Data, and asks ML to score the eight shipments\nwith the least slack. The result is a dispatch review queue with card/issuer provenance,\nmeasured client latency, a risk chart, and a shareable HTML brief published as an AppCard.\n\nThe scoring request excludes the `late` target. This is prioritization on synthetic inputs,\nnot an accuracy experiment or operational advice. ML's separate holdout metrics remain\navailable in its notebook. No direct reads from `assets` or shared notebook variables are used.\n\nOpening runs nothing. Missing cards or a pending reply return **not ready**; rerun the\nassembly cell, chart, then Publish when providers are ready. Requests are read-only with\nthree-second response waits and 30-second request leases; retries send fresh request IDs.\nA client timeout does not cancel the provider. A published report is an immutable snapshot;\nrerun assembly and Publish to replace it. AppCard HTML binds loopback on an allocated port,\nso its URL works on this machine; remote deployment needs reachable host configuration.\n",
+      "enabled": true,
+      "role": "action"
+    },
+    {
+      "id": "5454755e-117d-42b3-b379-6efc500bf2f7",
+      "kind": "code",
+      "title": "Imports and report contracts",
+      "source": "// All imports and shared wire types belong in this first setup cell.\nimport java.time.Duration\nimport java.time.Instant\nimport com.fasterxml.jackson.databind.ObjectMapper\nimport ai.badmonkey.agentspaces.api.ad.AssetCard\nimport ai.badmonkey.agentspaces.api.ad.ModelCard\nimport ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.NotebookCharts\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\n\n[AssetQuery, AssetResult, PredictionRequest, PredictionResult].each { console.register(it) }\nreportRows = null\nreportSummary = null\nreportHtml = null\nreportChart = null\n[status:'report client ready', group:'readiness']\n",
+      "enabled": true,
+      "role": "setup"
+    },
+    {
+      "id": "39095f73-3fc4-4f70-af1b-2619ad87b932",
+      "kind": "code",
+      "title": "Discover cards and assemble the report",
+      "source": "// Clear old output before retrying so a partial run cannot publish stale results.\nreportRows = null\nreportSummary = null\nreportHtml = null\nreportChart = null\n\ndef g = group('readiness')\ndef asset = g.discovery().find(AssetCard) { it.asset() == ReadinessExamples.ASSET }.find()\ndef model = g.discovery().find(ModelCard) { it.name() == ReadinessExamples.MODEL && it.version() == ReadinessExamples.VERSION }.find()\nif (!asset || !model) return [status:'not ready', assetAvailable:asset != null, modelAvailable:model != null,\n    next:'Run Data and ML through their final Publish cells, wait for discovery, then rerun this cell.']\nassert asset.shape() == 'readiness.row.v1'\nassert asset.access().requestType == AssetQuery.name && asset.access().responseType == AssetResult.name\nassert model.limits().requestType == PredictionRequest.name && model.limits().responseType == PredictionResult.name\n\n// console.request uses the space, revision tag and requestId from the card contract.\nlong started = System.nanoTime()\ndef query = new AssetQuery(UUID.randomUUID().toString(), asset.asset())\ndef snapshot = console.request('readiness', asset, query, AssetResult, Duration.ofSeconds(3))\nif (snapshot.empty) return [status:'not ready', next:'Data has not replied; keep its Publish cell active and retry.']\nassert snapshot.get().asset() == asset.asset() && snapshot.get().requestId() == query.requestId()\ndef rows = new ObjectMapper().readValue(snapshot.get().rowsJson(), List)\nassert rows.size() == 32 && rows*.shipment_id.toSet().size() == 32\n\n// Choose by operational urgency, not by known outcomes; never send the late label.\ndef selected = rows.sort(false) { a, b -> a.slack_hours <=> b.slack_hours ?: a.shipment_id <=> b.shipment_id }.take(8)\ndef scored = []\nfor (row in selected) {\n    def request = new PredictionRequest(UUID.randomUUID().toString(), model.name(),\n        row.utilization as double, row.distance_km as double, row.slack_hours as double)\n    long callStarted = System.nanoTime()\n    def answer = console.request('readiness', model, request, PredictionResult, Duration.ofSeconds(3))\n    if (answer.empty) return [status:'not ready', completed:scored.size(), next:'ML reply pending; retry this cell. Nothing partial was published.']\n    def prediction = answer.get()\n    assert prediction.requestId() == request.requestId() && prediction.model() == model.name()\n    assert prediction.version() == model.version() && prediction.late() in [0, 1]\n    scored << [shipment:row.shipment_id, slackHours:row.slack_hours, utilization:row.utilization,\n        distanceKm:row.distance_km, label:prediction.label(), atRisk:prediction.late() == 1,\n        latencyMs:(System.nanoTime() - callStarted) / 1_000_000d]\n}\nreportRows = scored.sort { a, b -> b.atRisk <=> a.atRisk ?: a.slackHours <=> b.slackHours }\nreportSummary = [generatedAt:Instant.now().toString(), asset:asset.id(), assetIssuer:asset.issuer().value(),\n    model:model.id(), modelIssuer:model.issuer().value(), modelVersion:model.version(), publishedModelEvaluation:model.evals(),\n    sourceRows:rows.size(), reviewed:scored.size(), atRisk:scored.count { it.atRisk },\n    elapsedMs:(System.nanoTime() - started) / 1_000_000d,\n    limitation:'Synthetic urgency queue; these inference results are not holdout validation.']\n[status:'ready', summary:reportSummary, dispatchQueue:reportRows]\n",
+      "enabled": true,
+      "role": "action"
+    },
+    {
+      "id": "1331f5e1-0365-4795-9c4a-4ff65604ef34",
+      "kind": "code",
+      "title": "Chart the composed result",
+      "source": "if (!binding.hasVariable('reportRows') || reportRows == null) return [status:'not ready', next:'Assemble the report first.']\ndef chart = NotebookCharts.plot('bar', 'Eight urgent shipments · remote model predictions',\n    ['Review: at risk', 'Predicted ready'], [reportSummary.atRisk, reportRows.size() - reportSummary.atRisk])\nchart.renderer = 'xchart'\nchart.yMin = 0\nchart.yMax = 8\nchart.yAxisTitle = 'Shipments scored through ModelCard'\nreportChart = chart\nchart\n",
+      "enabled": true,
+      "role": "action"
+    },
+    {
+      "id": "21079422-13b9-4eda-bafe-5cf4cad91373",
+      "kind": "code",
+      "title": "Publish the report as an AppCard",
+      "source": "if (!binding.hasVariable('reportRows') || reportRows == null) return [status:'not ready', next:'Assemble the report first; no partial report will be published.']\n// Escape every value derived from remote services before embedding it in HTML.\ndef esc = { value -> value.toString().replace('&','&amp;').replace('<','&lt;').replace('>','&gt;').replace('\"','&quot;') }\ndef body = reportRows.collect { row -> '<tr>' + [row.shipment, row.slackHours, row.utilization, row.label].collect { '<td>' + esc(it) + '</td>' }.join('') + '</tr>' }.join('\\n')\ndef image = reportChart == null ? '' : '<img alt=\"Remote model risk counts\" style=\"max-width:100%\" src=\"data:image/png;base64,' + Base64.encoder.encodeToString(NotebookCharts.png(reportChart)) + '\">'\nreportHtml = '<!doctype html><html><head><meta charset=\"utf-8\"><title>Dispatch brief</title><style>body{font:16px system-ui;max-width:1050px;margin:48px auto;color:#203d35}table{border-collapse:collapse;width:100%}td,th{padding:12px;border-bottom:1px solid #ddd;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f5f0;padding:20px}</style></head><body><h1>Readiness dispatch brief</h1><p>Eight lowest-slack shipments scored by a discovered model service.</p><table><tr><th>Shipment</th><th>Slack hours</th><th>Utilization</th><th>Prediction</th></tr>' + body + '</table>' + image + '<h2>Service provenance and client metrics</h2><pre>' + esc(new ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(reportSummary)) + '</pre><p>Synthetic demonstration; not operational advice or model validation.</p></body></html>'\nconsole.publishApp([name:'readiness-dispatch-brief', version:'demo-v1', group:'readiness', html:reportHtml])\n",
+      "enabled": true,
+      "role": "publish"
+    }
+  ],
+  "formatVersion": 1,
+  "publication": {
+    "role": "app",
+    "name": "readiness-dispatch-brief",
+    "version": "demo-v1",
+    "publishCell": "21079422-13b9-4eda-bafe-5cf4cad91373"
+  }
+}

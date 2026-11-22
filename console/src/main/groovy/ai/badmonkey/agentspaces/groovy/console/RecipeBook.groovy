@@ -2,9 +2,11 @@
 package ai.badmonkey.agentspaces.groovy.console
 
 class RecipeBook {
-    static final List<String> CATEGORIES=['AgentSpaces Features','Data Recipes','Groovy Recipes','Connect','Charts'].asImmutable()
-    static final List<Map> ENTRIES=(WorkflowRecipes.ENTRIES.collect{it+[category:CATEGORIES[0]]}+FeatureRecipes.ENTRIES.collect{it+[category:CATEGORIES[0]]}+DataRecipes.ENTRIES.collect{it+[category:CATEGORIES[1]]}+GroovyRecipes.ENTRIES.collect{it+[category:CATEGORIES[2]]}+ConnectRecipes.ENTRIES.collect{it+[category:CATEGORIES[3]]}+ChartRecipes.ENTRIES.collect{it+[category:CATEGORIES[4]]}).collect{Collections.unmodifiableMap(it)}.asImmutable()
+    static final List<String> CATEGORIES=['AgentSpaces Features','Data Recipes','Groovy Recipes','Clojure AgentSpaces','Clojure Data','Clojure Recipes','Clojure Connect','Clojure Charts','Connect','Charts'].asImmutable()
+    static final List<Map> ENTRIES=(WorkflowRecipes.ENTRIES.collect{it+[category:CATEGORIES[0]]}+FeatureRecipes.ENTRIES.collect{it+[category:CATEGORIES[0]]}+DataRecipes.ENTRIES.collect{it+[category:CATEGORIES[1]]}+GroovyRecipes.ENTRIES.collect{it+[category:CATEGORIES[2]]}+ConnectRecipes.ENTRIES.collect{it+[category:'Connect']}+ChartRecipes.ENTRIES.collect{it+[category:'Charts']}+ClojureRecipes.ENTRIES+PublicationRecipes.ENTRIES.collect{it+[category:CATEGORIES[0]]}).collect{Collections.unmodifiableMap(it)}.asImmutable()
     static List<Map> build(String id,String group,String input,String output){
+        if(id.startsWith('publish-'))return PublicationRecipes.build(id,group,input)
+        if(id.startsWith('clj-'))return ClojureRecipes.build(id,group,input,output)
         if(id.startsWith('connect-'))return ConnectRecipes.build(id,group,input)
         if(id.startsWith('chart-'))return ChartRecipes.build(id,group,input)
         if(id.startsWith('data-'))return DataRecipes.build(id,group,input,output)

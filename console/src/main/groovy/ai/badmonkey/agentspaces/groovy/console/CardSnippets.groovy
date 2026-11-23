@@ -5,6 +5,7 @@ package ai.badmonkey.agentspaces.groovy.console
 class CardSnippets {
     static Map build(Map row,String language='groovy') {
         if(!(row.kind in ['asset','model','agent','app']))throw new IllegalArgumentException('Select an advertised card')
+        if(row.kind=='asset'&&row.card?.access?.protocol in ['aspace:cap/data-query','aspace:cap/asset-invoke'])return standard(row,language)
         boolean clj=language=='clojure'
         String cardType=row.kind.capitalize()+'Card'
         Closure quote=clj?{Object s->WorkspaceStore.JSON.writeValueAsString(s.toString())}:{Object s->SnippetFactory.literal(s.toString())}
@@ -71,4 +72,41 @@ card
         Map block=WorkspaceStore.block('code','Use '+cardType+': '+row.title,source)
         block.language=clj?'clojure':'groovy';block
     }
+    static Map standard(Map row,String language){
+        Map plain=new LinkedHashMap(row);plain.card=[:]
+        Map block=build(plain,language)
+        Map route=row.card.access
+        boolean query=route.protocol=='aspace:cap/data-query'
+        boolean clj=language=='clojure'
+        Closure quote=clj?{value->WorkspaceStore.JSON.writeValueAsString(value.toString())}:{value->SnippetFactory.literal(value.toString())}
+        String lane=quote(route.space?:'data')
+        String operation=quote((route['invoke-ops']?:'predict').split(',')[0])
+        if(clj){
+            String prefix=block.source.substring(0,block.source.indexOf('    ;; Review this contract'))
+            block.source=prefix+(query?"""    ;; Standard string-valued rows; decode numeric columns explicitly.
+    (.fetch (ai.badmonkey.agentspaces.connect.DataQueryClient.
+              (.space (aspace-group ${quote(row.group)}) $lane) "notebook-client"
+              (java.util.HashSet. [(.issuer card)]))
+            (.asset card) {} (java.time.Duration/ofSeconds 3))))
+""":"""    ;; Fill the declared input-schema parameters before invoking.
+    (.get (ai.badmonkey.agentspaces.connect.AssetInvocations/invoke
+            (.space (aspace-group ${quote(row.group)}) $lane) card $operation
+            {} (java.time.Duration/ofSeconds 3)))))
+""")
+        }else{
+            String prefix=block.source.substring(0,block.source.indexOf('// Review the contract'))
+            block.source=prefix+(query?"""// Standard query client pins the provider issuer and reuses live results.
+// This snapshot accepts no parameters; decode numeric column strings explicitly.
+def client = new ai.badmonkey.agentspaces.connect.DataQueryClient(
+    group(${quote(row.group)}).space($lane), 'notebook-client', Set.of(card.issuer()))
+client.fetch(card.asset(), [:], java.time.Duration.ofSeconds(3))
+""":"""// Fill the declared input-schema parameters before invoking.
+ai.badmonkey.agentspaces.connect.AssetInvocations.invoke(
+    group(${quote(row.group)}).space($lane), card, $operation,
+    [:], java.time.Duration.ofSeconds(3)).get()
+""")
+        }
+        block
+    }
+
 }

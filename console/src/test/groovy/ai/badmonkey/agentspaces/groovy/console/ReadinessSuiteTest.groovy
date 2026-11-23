@@ -101,6 +101,7 @@ class ReadinessSuiteTest {
             assertThat(html).contains('Readiness dispatch brief','S0','readiness-cart','logistics-readiness')
             ConsolePeerTest.until{ops.evaluate(WorkspaceStore.block('code','Discover report','group("readiness").discovery().find(ai.badmonkey.agentspaces.api.ad.AppCard){it.name()=="readiness-dispatch-brief"}.size()')).get(5,TimeUnit.SECONDS)>0}
             WorkspaceStore.JSON.writeValue(new File('target/readiness-report-validation.json'),[summary:summary,publication:published])
+            SuiteWorkflowChecks.run('readiness',configs.workflow)
             def service=ReadinessNotebooks.document('ml').blocks.find{it.role=='publish'}
             ml.stopBlock(service.id).get(6,TimeUnit.SECONDS)
             assertThat(ml.scopes).doesNotContainKey(service.id)

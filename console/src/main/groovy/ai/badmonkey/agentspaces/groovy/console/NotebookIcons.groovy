@@ -9,7 +9,7 @@ import java.util.List
 /** Small resolution-independent line icons; no platform font or image dependency. */
 class NotebookIcons implements Icon {
     static final Map<String,String> ACTIONS=[
-        'Save':'save','Save as…':'saveAs','Find / replace…':'search','Undo delete':'undo',
+        'Configure peer…':'settings','Save':'save','Save as…':'saveAs','Find / replace…':'search','Undo delete':'undo',
         '■ Interrupt':'stop','▶ Run':'play','Stop':'stop','Refresh objects':'refresh',
         'Edit Markdown':'edit','Preview':'preview','Open notebook / script…':'open','Close tab':'close'
     ].asImmutable()
@@ -21,7 +21,7 @@ class NotebookIcons implements Icon {
         String kind=ACTIONS[label]
         if(!kind)return
         button.text='';button.icon=new NotebookIcons(kind)
-        button.toolTipText=label=='Save as…'?'Save as… — save to another file':label=='▶ Run'?'Run cell':label=='■ Interrupt'?'Interrupt execution':label
+        button.toolTipText=label=='Configure peer…'?'Configure peer':label=='Save as…'?'Save as… — save to another file':label=='▶ Run'?'Run cell':label=='■ Interrupt'?'Interrupt execution':label
         button.accessibleContext.accessibleName=label=='▶ Run'?'Run cell':label=='■ Interrupt'?'Interrupt execution':label
         button.margin=new Insets(5,6,5,6)
         button.putClientProperty('JButton.minimumWidth',30)

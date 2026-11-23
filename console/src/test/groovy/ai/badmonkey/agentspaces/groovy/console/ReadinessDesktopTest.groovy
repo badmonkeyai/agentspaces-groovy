@@ -12,7 +12,7 @@ class ReadinessDesktopTest {
         NotebookWindow window
         try{
             SwingUtilities.invokeAndWait{window=new NotebookWindow();ReadinessNotebooks.openAll(window)}
-            def pages=window.notebooks.takeRight(4),ops=pages[0],data=pages[1],ml=pages[2]
+            def pages=window.notebooks.takeRight(5),ops=pages[0],data=pages[1],ml=pages[2]
             Map classifier=ops.document.blocks[7],seed=ops.document.blocks[2],setup=ops.document.blocks[1]
             SwingUtilities.invokeAndWait{ops.run(setup,ops.cards[setup.id].editor,false)}
             ConsolePeerTest.until{ops.kernel.runs[setup.id]?.state=='succeeded'}
@@ -33,7 +33,7 @@ class ReadinessDesktopTest {
             ConsolePeerTest.until{data.notebookState.text=='✓ Notebook complete'}
             SwingUtilities.invokeAndWait{ml.startSession()}
             ConsolePeerTest.until{ml.kernel.runtime!=null&&!ml.peerStarting}
-            ConsolePeerTest.until{ml.kernel.evaluate(WorkspaceStore.block('code','Wait for asset','group("readiness").discovery().find(ai.badmonkey.agentspaces.api.ad.AssetCard){it.asset()=="logistics-readiness"}.size()')).get(5,java.util.concurrent.TimeUnit.SECONDS)>0}
+            ConsolePeerTest.until{ml.kernel.evaluate(WorkspaceStore.block('code','Wait for asset','group("readiness").discovery().find(ai.badmonkey.agentspaces.api.ad.AssetCard){it.access().logicalName=="logistics-readiness"}.size()')).get(5,java.util.concurrent.TimeUnit.SECONDS)>0}
             SwingUtilities.invokeAndWait{ml.runNotebook()}
             ConsolePeerTest.until{ml.notebookState.text=='✓ Notebook complete'}
             ConsolePeerTest.until{ml.objectRows.size()==8}
@@ -55,11 +55,11 @@ class ReadinessDesktopTest {
             SwingUtilities.invokeAndWait{
                 window=new NotebookWindow()
                 ReadinessNotebooks.openAll(window)
-                def pages=window.notebooks.takeRight(4)
-                assertThat(pages*.document*.title).containsExactly('Readiness · operations','Readiness · data','Readiness · ml','Readiness · report')
+                def pages=window.notebooks.takeRight(5)
+                assertThat(pages*.document*.title).containsExactly('Readiness · operations','Readiness · data','Readiness · ml','Readiness · report','Readiness · workflow')
                 assertThat(pages*.kernel*.process).containsOnlyNulls()
-                assertThat(pages*.explicitConfig.toSet()).hasSize(4)
-                assertThat(pages.collect{PeerConfiguration.load(it.explicitConfig).agentspaces.bind}.toSet()).hasSize(4)
+                assertThat(pages*.explicitConfig.toSet()).hasSize(5)
+                assertThat(pages.collect{PeerConfiguration.load(it.explicitConfig).agentspaces.bind}.toSet()).hasSize(5)
                 assertThat(window.active()).isSameAs(pages[0])
                 def ml=pages[2]
                 NotebookInsertionDesktopTest.descendants(ml.toolsPanel).find{it instanceof JButton&&it.accessibleContext.accessibleName=='Refresh objects'}.doClick()

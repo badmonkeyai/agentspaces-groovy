@@ -22,4 +22,16 @@ class CardSnippetsTest {
         new GroovyClassLoader().parseClass(source as String)
         assertThat(source as String).contains('DatasetQuery(UUID.randomUUID()','card.asset()')
     }
+    @Test void standardCardsGenerateTheirStandardClientsInBothLanguages(){
+        ['aspace:cap/data-query','aspace:cap/asset-invoke'].each{protocol->
+            Map row=[kind:'asset',group:'shop',id:'a',issuer:'p',title:'standard',card:[access:[protocol:protocol,space:'data','invoke-ops':'predict']]]
+            def groovy=CardSnippets.build(row).source
+            new GroovyClassLoader().parseClass(groovy as String)
+            assertThat(groovy as String).doesNotContain('console.request')
+            def clj=CardSnippets.build(row,'clojure').source
+            def reader=new java.io.PushbackReader(new StringReader(clj as String))
+            while(clojure.lang.LispReader.read(reader,false,reader,false)!=reader){}
+        }
+    }
+
 }

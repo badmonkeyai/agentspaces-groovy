@@ -17,6 +17,8 @@ The README is short by design: what this is, the quick start, and how to add it 
 | [Clojure recipes](../examples/recipes/clojure/README.md) | Clojure notebook users | AgentSpaces, data processing, collection/JSON, REST, beacon, and chart snippets. |
 | [Clojure cells](console-clojure.md) | Clojure notebook users | `.clj` files, per-cell language selection, isolated namespaces, and Java space interop. |
 | [Group card discovery](console-discovery.md) | Peer-service users | Card-first Fleet browsing, space binding filters, remote card metadata, and topology. |
+| [Card attributes](console-card-attributes.md) | Notebook authors and group users | Appendix B metadata, full property inspection, and truthful publication fields. |
+| [Reusable card catalog](console-card-catalog.md) | Notebook and JVM developers | Seven reusable providers, guided notebooks, standard clients and ChartRenderApp. |
 | [Notebook publications](console-publications.md) | Notebook service authors | Managed Asset/Model/Agent/App cards, final Publish cells, revision routing, and headless serving. |
 | [Console projects](console-projects.md) | Notebook collaborators | Project manifests, ZIP import/export, and a single HTML presentation with notebook chapters. |
 | [The desktop console](console.md) | Groovy developers building P2P scripts | Multi-block editing, managed workers, fleet/space browsing, typed messages, recovery, and export. |
@@ -24,6 +26,8 @@ The README is short by design: what this is, the quick start, and how to add it 
 | [Logistics readiness suite](../examples/readiness/README.md) | Developers building data/model peers | Three notebooks using DuckDB, FuzzyCSV, GINQ, XChart, and Tribuo with callable AssetCard/ModelCard contracts. |
 | [Connect and charts](console-connect-charts.md) | Developers calling services and plotting data | REST, public OAuth/OIDC demos, deterministic fixtures, native charts, and HTML export. |
 | [Working with Data](console-data-recipes.md) | Developers exploring enterprise data integration | Typed objects, space-to-space map/filter/reduce, and stored HTML reports. |
+| [Visual workflow designer](workflow-designer.md) | Console workflow authors | Canvas, restricted JSON, catalog/live cards and notebook generation. |
+| [Workflow APIs](workflow-api.md) | Groovy and Clojure developers | Managed workflow AgentCards, card dependencies, submission and lifecycle. |
 | [Notebook workflow recipes](console-workflows.md) | Developers composing P2P scripts | Insertable source recipes, expected results, ownership, and prerequisites. |
 | [Desktop packaging](desktop-packaging.md) | Desktop release contributors | Bundled Java images, native packaging, smoke tests, and release limits. |
 | [The shell](the-shell.md) | Groovy developers who build with agentspaces-groovy | `fleet`, `spaces`, `space(name)`, `group(name)`, `agent(name) { }`, and `bind(agent)` are bound. |

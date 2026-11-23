@@ -1,0 +1,102 @@
+{
+  "formatVersion" : 1,
+  "id" : "market-card-workflow",
+  "title" : "Market · workflow",
+  "language" : "clojure",
+  "group" : "market",
+  "space" : "data",
+  "namespace" : "designer.dbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "nodes" : [ {
+    "id" : "input",
+    "kind" : "input",
+    "x" : 30,
+    "y" : 80,
+    "config" : { }
+  }, {
+    "id" : "dataset",
+    "kind" : "query",
+    "x" : 240,
+    "y" : 80,
+    "config" : {
+      "logicalName" : "synthetic-market-features",
+      "parameters" : { }
+    }
+  }, {
+    "id" : "validate",
+    "kind" : "query",
+    "x" : 450,
+    "y" : 80,
+    "config" : {
+      "logicalName" : "validated",
+      "starter" : "validate",
+      "provider" : {
+        "sourceAsset" : "synthetic-market-features",
+        "rules" : {
+          "momentum" : {
+            "required" : true,
+            "type" : "number"
+          },
+          "volatility" : {
+            "required" : true,
+            "type" : "number"
+          },
+          "volumeRatio" : {
+            "required" : true,
+            "type" : "number"
+          }
+        }
+      },
+      "parameters" : {
+        "view" : "valid"
+      }
+    }
+  }, {
+    "id" : "select",
+    "kind" : "select",
+    "x" : 660,
+    "y" : 80,
+    "config" : {
+      "sortBy" : "day",
+      "descending" : true,
+      "keyColumn" : "symbol",
+      "valueColumn" : "momentum"
+    }
+  }, {
+    "id" : "predict",
+    "kind" : "invoke",
+    "x" : 870,
+    "y" : 80,
+    "config" : {
+      "logicalName" : "market-predict",
+      "operation" : "predict",
+      "resultField" : "up",
+      "parameters" : {
+        "momentum" : "$row.momentum",
+        "volatility" : "$row.volatility",
+        "volumeRatio" : "$row.volumeRatio"
+      }
+    }
+  }, {
+    "id" : "output",
+    "kind" : "output",
+    "x" : 1080,
+    "y" : 80,
+    "config" : { }
+  } ],
+  "edges" : [ {
+    "from" : "input",
+    "to" : "dataset"
+  }, {
+    "from" : "dataset",
+    "to" : "validate"
+  }, {
+    "from" : "validate",
+    "to" : "select"
+  }, {
+    "from" : "select",
+    "to" : "predict"
+  }, {
+    "from" : "predict",
+    "to" : "output"
+  } ]
+}

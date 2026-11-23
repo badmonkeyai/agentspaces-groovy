@@ -14,7 +14,7 @@ agentspaces:
           settle-window-millis: 100
         - name: evaluation
           settle-window-millis: 100
-        - name: data-requests
-          settle-window-millis: 100
         - name: models
+          settle-window-millis: 100
+        - name: data
           settle-window-millis: 100

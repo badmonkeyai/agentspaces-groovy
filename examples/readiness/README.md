@@ -1,10 +1,10 @@
-# Logistics readiness: four notebooks, four peers
+# Logistics readiness: five notebooks, five peers
 
 Written for: developers building a contained data-asset and ML-service example with AgentSpaces Groovy.
 
 Operations shares synthetic shipments. Data merges carrier feeds, analyzes them, and offers an AssetCard-backed dataset. Tribuo queries that dataset, trains a classifier, and offers a callable ModelCard. Report consumes both cards to produce a dispatch brief and publishes that HTML snapshot as an AppCard. Each notebook owns its own peer. Cards advertise data/model services held by those peers; the cards do not create additional membership identities.
 
-## Launch all four
+## Launch all five
 
 Build the console, then launch it:
 
@@ -13,7 +13,7 @@ mvn -B -ntp -pl console -am package -DskipTests
 console/bin/agentspaces-groovy-console
 ```
 
-Click **Readiness notebooks** in the top menu. It opens Operations, Data, ML, and Report tabs with separate available loopback ports and matching group configuration, without executing them. Run **Operations**, then **Data**, then **ML**, then **Report**. Allow discovery/replication to settle between tabs. The operations tab contains two optional consumer cells disabled for Run notebook; click their individual Run buttons after the providers are active.
+Click **Readiness notebooks** in the top menu. It opens Operations, Data, ML, Report, and Workflow tabs with separate available loopback ports and matching group configuration, without executing them. Run **Operations**, then **Data**, then **ML**, then **Report**. Allow discovery/replication to settle between tabs. The operations tab contains optional consumer cells disabled for Run notebook; click their individual Run buttons after the providers are active.
 
 The notebook sources are also available directly:
 
@@ -22,16 +22,17 @@ console/bin/agentspaces-groovy-console examples/readiness/operations.agconsole.j
 console/bin/agentspaces-groovy-console examples/readiness/data.agconsole.json
 console/bin/agentspaces-groovy-console examples/readiness/ml.agconsole.json
 console/bin/agentspaces-groovy-console examples/readiness/report.agconsole.json
+console/bin/agentspaces-groovy-console examples/readiness/workflow.agconsole.json
 ```
 
-Those files use matching YAML beside them and ports 7761–7764. The menu creates fresh port configurations instead. Save the generated YAML somewhere permanent before reusing saved menu-created notebooks across application restarts. For another machine, use reachable seed/bind/beacon addresses and the usual security profile and identities. The checked-in example explicitly uses local development TCP.
+Those files use matching YAML beside them and ports 7761–7765. The menu creates fresh port configurations instead. Save the generated YAML somewhere permanent before reusing saved menu-created notebooks across application restarts. For another machine, use reachable seed/bind/beacon addresses and the usual security profile and identities. The checked-in example explicitly uses local development TCP.
 
 ## What each notebook does
 
 | Notebook | Data and service |
 |---|---|
-| Operations | Publishes 32 synthetic Shipment records in `shipments`, starts a signed beacon, discovers AssetCard/ModelCard advertisements, and contains correlated query/prediction clients. |
-| Data | Reads shared shipments, uses FuzzyCSV to align two carrier feeds’ column headers, runs DuckDB SQL in memory and GINQ over space records, publishes a snapshot in `assets`, serves bounded AssetQuery/AssetResult requests on `data-requests`, and renders an XChart outcome chart. |
+| Operations | Publishes 32 synthetic Shipment records in `shipments`, starts a signed beacon, discovers AssetCard/ModelCard advertisements, and contains standard dataset, typed prediction, and standard invocation clients. |
+| Data | Reads shared shipments, uses FuzzyCSV to align two carrier feeds’ column headers, runs DuckDB SQL in memory and GINQ over space records, publishes a snapshot in `assets`, serves standard DataQuery/DataResult requests on `data`, and renders an XChart outcome chart. |
 | ML | Discovers and queries the asset, splits 24 training / 8 holdout rows by shipment id modulo four, trains a Tribuo CART tree (depth 4, minimum child weight 1, seed 42), measures accuracy, serves PredictionRequest/PredictionResult on `models`, publishes a ModelCard, and renders an XChart accuracy chart. |
 | Report | Discovers both providers, queries the 32-row asset through its card, remotely scores the eight lowest-slack shipments, charts risk counts, records card/issuer/latency provenance, and publishes an HTML dispatch brief as an AppCard. |
 
@@ -41,18 +42,40 @@ The Tribuo example uses normalized features `[utilization, distanceKm/1000, slac
 
 ## Discoverable contracts
 
-Both cards are signed with their serving peer’s identity, refreshed every 20 seconds, and leased for 60 seconds. Stop the publishing worker cell to close its agent and refresh scheduler. Previously cached cards can remain visible until TTL expiry. A client timeout does not cancel a remote request or trigger an automatic resend.
+Data publishes a standard **DataQuery/DataResult** snapshot on `data` through
+connect-core's `AssetProvider` and `ConnectorRuntime`. Its signed AssetCard declares
+`protocol=aspace:cap/data-query`, a `logicalName` of `logistics-readiness`, the actual
+space, and standard request/response record names. The wire asset name is the logical
+name plus a content hash. Discover by logicalName; always query `card.asset()`.
+Changing the snapshot changes that wire identity, preventing an older cached result
+from being reused as the replacement. Results have a 30-second freshness lease.
+The bounded snapshot accepts an empty parameter map; unknown parameters are refused.
 
-Shared Java records live in `ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol` and are compiled into the console artifact. Another JVM agent can use that protocol class or reproduce the same fully qualified record definitions. The schema names in the cards identify those wire records. AssetCard.shape is `readiness.row.v1`: JSON rows contain `shipment_id` (string), `utilization`, `distance_km`, `slack_hours` (finite numbers), and `late` (0/1). Its access metadata also identifies the optional typed Shipment copies in the assets space.
+ML, Report, and Operations use `DataQueryClient` with `Set.of(card.issuer())` to
+verify the result writer. DataResult rows contain string-valued columns. The ML
+and Report cells explicitly parse and validate numbers before use. Repeating an
+identical query can return `fromCache=true` without another source execution.
+No suite-specific AssetQuery class is needed for this dataset path.
 
-| Service | Advertisement routing metadata | Request / result |
-|---|---|---|
-| `logistics-readiness` | AssetCard `access`: mode, space, requestType, responseType, asset | AssetQuery(requestId, asset) → AssetResult(requestId, asset, rowsJson) |
-| `readiness-cart`, version `demo-v2` | ModelCard `limits`: features, normalization, space, requestType, responseType; engine `tribuo`, task `classify`, modality `tabular` | PredictionRequest(requestId, model, utilization, distanceKm, slackHours) → PredictionResult(requestId, model, version, late, label) |
+ML remains a **ModelCard** for Tribuo tabular classification. Its typed endpoint is
+`PredictionRequest(requestId, model, utilization, distanceKm, slackHours)` →
+`PredictionResult(requestId, model, version, late, label)` on `models`, routed by the
+advertised publication revision tag. `console.request` correlates replies and
+checks the space-authenticated writer against the card issuer. Invalid features
+return class -1 / INVALID_FEATURES. It does not offer chat or pretend to be an LLM.
 
-Use the discovered card’s space and verify its request type before writing. Correlate replies on requestId and check returned model/version. Invalid non-finite, negative, or out-of-range utilization inputs return class -1 / INVALID_FEATURES. The classification service uses this typed tabular contract; chat clients need an adapter to it.
+The same Publish cell also offers a **readiness-predict AssetCard**, declaring the
+standard `aspace:cap/asset-invoke` carrier and `predict` operation on `data`.
+Its parameters are `utilization`, `distanceKm`, and `slackHours`, encoded as strings.
+The optional final Operations cell uses `AssetInvocations.invoke`, verifies the
+result, and prints model/version/class. This adapter shares the trained callback
+with the ModelCard; it does not retrain or replace it.
 
-The dataset and trained model are in-memory snapshots. Rerun analysis/training and replace the publishing worker to update them. Entries have finite leases. There is no external-effect exactly-once promise or arbitrary remote SQL/model-file execution.
+Both classifier and companion tool live under the Publish cell's managed scope.
+Stop that cell to stop both endpoints and renewal. Signed cards renew every 20 seconds
+and expire by TTL. The Report notebook consumes the DataQuery dataset and typed
+ModelCard, then publishes its static HTML AppCard. A timeout does not cancel a remote
+request. Snapshots and models remain in memory; no model-file deserialization occurs.
 
 ## Libraries and packaging
 
@@ -72,20 +95,13 @@ The test runs the actual four notebook sources in separate worker JVMs/peers ove
 
 ### Discovery during startup
 
-ML cell 3 checks for Data's AssetCard and the 32 replicated `assets` rows before
-sending a query. Missing discovery, incomplete replication, or a pending reply
-returns a normal **not ready** result with the cell to rerun. A response read waits
-at most one second per attempt. Repeated clicks reuse the pending request for its
-30-second lease instead of creating a task on every retry. The training, serving,
-and chart cells also return **not ready** until their upstream values exist.
-Once the handoff returns **ready**, run the remaining cells or Run Notebook again.
-The integration test runs the whole ML notebook before Data publishes, checks that
-it skips safely, then reruns the handoff and completes training after Data starts.
-
-The Operations provider-client cells retain their bounded discovery wait. Keep
-Data's **Publish data snapshot and AssetCard** and Tribuo's **Serve predictions and
-publish ModelCard** workers active with matching group identities and reachable
-TCP seeds. Open a new readiness suite to load updated source and configuration.
+ML cell 3 looks for Data's standard AssetCard and requests its dataset with a
+one-second DataQueryClient wait. Missing discovery or a pending reply returns
+**not ready**. Run Data through Publish and retry. Successful replies validate all
+32 rows; downstream training and publication skip safely until inputs exist.
+Fresh standard results are reusable by any trusted client, rather than tracked by
+notebook-specific pending request IDs. The integration test starts ML before Data
+and verifies that retry completes the handoff.
 
 ### Notebook organization and results
 
@@ -136,18 +152,18 @@ their original code.
 
 ## Capstone: developing, publishing, consuming
 
-Follow the four tabs from left to right. Data's final Publish cell turns its prepared
+Follow Operations, Data, ML and Report from left to right; Workflow is an additional consumer. Data's final Publish cell turns its prepared
 snapshot into an **AssetCard** with a typed query endpoint. ML consumes that contract,
 trains locally, then its final Publish cell offers a **ModelCard** with inference wire
 types. Report starts as a fresh fourth peer and composes those services through
-`console.request`; it does not read `assets` directly or reuse another kernel's state.
+DataQueryClient for datasets and `console.request` for typed model inference; it does not read `assets` directly or reuse another kernel's state.
 
 Run Report after both providers are active. Its assembly Result/Objects shows eight
 shipments ranked for review, the source card IDs and issuers, model version, source
 row count and measured client latency. The chart shows predicted risk counts. The HTML embeds it alongside the model card’s advertised evaluation metrics, keeping model validation separate from this inference run. Its
 final Publish cell creates the **readiness-dispatch-brief AppCard**; inspect it in
 Fleet → Cards and use the URL returned by Publish to open the HTML brief. You can
-also print all four notebook tabs into one four-chapter HTML presentation.
+also print all five notebook tabs into one four-chapter HTML presentation.
 
 The queue selects the lowest slack before inference and never sends the `late`
 target. These inference results are not a new accuracy score. A cold or pending
@@ -159,3 +175,45 @@ use allocated loopback ports by default and are reachable on this machine only.
 Stopping the publishing cell closes its HTTP server and stops AppCard renewal.
 Open a fresh built-in suite to get the fourth tab; saved notebook copies retain
 old source. Keep Operations, Data and ML running throughout the walkthrough.
+
+### Standard-client interoperability checks
+
+`NotebookDataInteropTest` verifies issuer-pinned DataQueryClient access, reuse
+without another provider execution, unsupported-parameter errors, rejection of a
+forged result, failed preparation preserving the previous publication, changed
+snapshot identity on replacement, AssetInvocations calls and input errors, and
+forged typed-response rejection. ReadinessSuiteTest additionally runs the actual
+classifier through both its ModelCard endpoint and companion standard tool.
+
+## Known-good visual workflow
+
+The fifth **Workflow** notebook is a declarative, editable counterpart to the suite.
+Run Operations, Data and ML first, then Workflow. Report is still the separate HTML
+capstone; the workflow does not require that tab. The built-in loader prepares five
+separate peer configurations with available ports and matching seeds. No cells run
+when the suite opens.
+
+The graph is checked in as `workflow.design.json`, and the runnable source is
+`workflow.agconsole.json` with `workflow.yaml`. Open the Workflow tab and choose
+**New → Workflow designer**, or choose **Suite designs** in the designer, to inspect
+and edit the same definition. Keep local-demo mode off: this design joins the
+existing suite group and consumes its actual services.
+
+The pipeline queries the suite AssetCard, queries a packaged DataValidationAsset
+configured with that upstream asset, selects a deterministic row, and invokes the
+existing model's standard prediction tool. The validation query can reuse the
+upstream query's freshness-cached snapshot. The validation AssetCard and workflow
+AgentCard belong to the fifth peer; Data and ML remain separate service peers.
+
+The selected row has the lowest `slack_hours`, with shipment id as a stable
+tie-break. Model parameters bind `$row.utilization`, `$row.distance_km` and
+`$row.slack_hours` to the readiness tool's declared inputs. The supplied fixture
+selects S0. The output key identifies the shipment, value is the predicted late
+class (0/1), and rowsJson contains model/version/label provenance. This is a
+synthetic readiness check, not an operational dispatch decision.
+
+The generated sample checks dependency readiness before submitting work. A waiting
+result asks you to finish/start the providers and rerun after discovery settles.
+Do not replace row bindings with the generic `$value` example: the model requires
+the actual selected row's feature values. Rerunning Publish replaces the workflow
+under its stable AgentCard URI on this peer.

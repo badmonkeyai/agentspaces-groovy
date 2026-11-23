@@ -55,7 +55,7 @@ class ReadinessExamples {
     }
     static AssetCard awaitAsset(def group,Duration timeout=Duration.ofSeconds(20)){
         awaitAvailable('AssetCard '+ASSET+'. Run Operations, then run the Data notebook through "Publish data snapshot and AssetCard" and keep that worker active. Confirm both peers use the same readiness group and reachable TCP seeds, then rerun this cell.',timeout){
-            group.discovery().find(AssetCard){it.asset()==ASSET}.find()
+            group.discovery().find(AssetCard){it.access().logicalName==ASSET}.find()
         } as AssetCard
     }
     static ModelCard awaitModel(def group,Duration timeout=Duration.ofSeconds(20)){

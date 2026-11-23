@@ -82,3 +82,12 @@ A script needs no build file: `@Grab('ai.badmonkey.agentspaces:agentspaces-groov
 ## License
 
 Apache License 2.0, Copyright 2026 Bad Monkey, Inc. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Contributions are welcome under the Developer Certificate of Origin; see [CONTRIBUTING.md](CONTRIBUTING.md). Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
+
+The [example card catalog](docs/console-card-catalog.md) offers fifteen reusable JVM
+providers, including CSV/JSON/REST ingestion, transforms, validation, joins,
+rolling features, record matching, SQL, Tribuo classification/regression/anomaly
+detection and ChartRenderApp, with Groovy/Clojure console recipes and guided notebooks.
+
+The [workflow API](docs/workflow-api.md) composes named typed stages and standard
+card dependencies into managed, LLM-optional AgentCards from Groovy or Clojure.
+The console includes executable starters under Recipes → Workflows.

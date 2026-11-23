@@ -57,3 +57,8 @@ including requestId correlation, before running. Remote class names are never
 loaded automatically. Agent/App cards start with discovery and contract inspection;
 their advertised actions/UI must be implemented explicitly rather than inventing
 a generic invocation.
+
+The default **Properties** tab now lists every Appendix B field and expands nested
+values for all four kinds. **Raw card** retains the JSON snapshot. See
+[Card attributes](console-card-attributes.md) for supported publication inputs,
+runtime-owned fields, static app limits and spill/capture behavior.

@@ -36,12 +36,13 @@ class ResultObjectTree extends JPanel {
         value==null?'null':String.valueOf(value).take(limit)
     }
     static class ValueNode extends DefaultMutableTreeNode {
+        final String name
         final Object value
         final int depth
         boolean loaded=false
         ValueNode(String name,Object value,int depth){
-            super(name+' = '+summary(value));this.value=value;this.depth=depth
-            if((value instanceof Map&&!value.empty)||(value instanceof List&&!value.empty))add(new DefaultMutableTreeNode('Expand to inspect…'))
+            super(name+' = '+summary(value));this.name=name;this.value=value;this.depth=depth
+            if((value instanceof Map&&!value.isEmpty())||(value instanceof List&&!value.isEmpty()))add(new DefaultMutableTreeNode('Expand to inspect…'))
         }
     }
 }

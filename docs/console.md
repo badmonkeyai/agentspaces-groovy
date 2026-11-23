@@ -196,9 +196,9 @@ Save and Save as use compact disk and disk-with-pencil icons to the right of Run
 
 ## Logistics readiness notebooks
 
-Click **Readiness notebooks** in the top menu to open a linked Operations, Data, Tribuo, and Report suite as four independent peers. Operations publishes synthetic shipments; Data uses FuzzyCSV, DuckDB, GINQ, and XChart and exposes a signed AssetCard; Tribuo queries it, trains a classifier, and exposes a callable ModelCard. Report composes both cards into a dispatch brief and publishes an AppCard. Run the four tabs in that order; the optional consumer cells in Operations remain available.
+Click **Readiness notebooks** in the top menu to open a linked Operations, Data, Tribuo, Report, and Workflow suite as five independent peers. Operations publishes synthetic shipments; Data uses FuzzyCSV, DuckDB, GINQ, and XChart and exposes a signed AssetCard; Tribuo queries it, trains a classifier, and exposes a callable ModelCard. Report composes both cards into a dispatch brief and publishes an AppCard. Run Operations, Data and Tribuo first, then Report and/or Workflow. Workflow uses the saved visual design to query the data card, apply packaged validation, select a row and call the model tool; it publishes an AgentCard. The optional consumer cells in Operations remain available.
 
-Tribuo is included in the default build and desktop bundle; all four notebooks run through the standard launcher. See [the complete example](../examples/readiness/README.md) for launch commands, shared wire contracts, measured evaluation, and licensing/packaging details.
+Tribuo is included in the default build and desktop bundle; all five notebooks run through the standard launcher. See [the complete example](../examples/readiness/README.md) for launch commands, shared wire contracts, measured evaluation, and licensing/packaging details.
 
 ## Recipe Book
 
@@ -461,3 +461,34 @@ images, so the resulting HTML needs no sibling image folder (32 MiB image budget
 per Markdown cell). Project ZIP export includes images in its normal project file
 inventory and preserves relative paths. Sharing notebook source through a live
 session alone does not transfer local image files; share those files/project too.
+
+## Reusable card catalog
+
+Load **Card catalog · Groovy** or **Card catalog · Clojure** for a guided composition
+of seven services. Individual starters are under **Recipes → Card Catalog**.
+ChartRenderApp advertises a web AppCard; select it in Fleet and choose **Open application**.
+See [the catalog guide](console-card-catalog.md) for contracts, configuration,
+standalone JVM hosting and the A2UI boundary.
+
+Right-click a cell’s Result area, Objects view or Chart view and choose **Clear output**
+to clear that cell’s text and derived views together. Its open chart previews and
+the bottom Objects view (when showing that cell) are cleared too. Cleared results
+stay hidden across editor rebuilds and are omitted from HTML output snapshots.
+Source, variables and execution state remain available; subsequent execution/output
+can populate the views again. The Output menu uses the same clear action.
+
+## Run every open notebook
+
+The top-bar **Run all notebooks** play icon sits immediately before Export all. It
+runs the notebooks open at the time of the click, in left-to-right tab order. Each
+notebook finishes its enabled code cells before the next starts, with a two-second
+pause between notebooks so peer membership and advertisements can settle. Completed
+tab headers flash green briefly. The UI remains responsive during the pause.
+
+Run all stops on a notebook/startup failure; it does not launch the remaining tabs.
+Use that notebook's error details to fix the problem, then run again. Existing
+managed services stay active as usual after their Publish cells complete. Closing
+the window cancels the pending sequence. Tabs added during a run are picked up on
+the next Run all; closed queued tabs are skipped. A successful waiting/not-ready
+result still means the cell finished normally, so review dependency status when
+providers have not yet appeared.

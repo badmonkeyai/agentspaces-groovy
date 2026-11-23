@@ -1,0 +1,18 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+ <modelVersion>4.0.0</modelVersion>
+ <parent><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-groovy-parent</artifactId><version>0.7.0-SNAPSHOT</version></parent>
+ <artifactId>agentspaces-example-cards</artifactId><name>AgentSpaces :: Example Card Catalog</name>
+ <dependencies>
+  <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-connect-core</artifactId><version>${agentspaces.version}</version></dependency>
+  <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-identity</artifactId><version>${agentspaces.version}</version></dependency>
+  <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
+  <dependency><groupId>org.apache.commons</groupId><artifactId>commons-csv</artifactId><version>1.14.1</version></dependency>
+  <dependency><groupId>org.duckdb</groupId><artifactId>duckdb_jdbc</artifactId><version>1.2.0</version></dependency>
+  <dependency><groupId>org.knowm.xchart</groupId><artifactId>xchart</artifactId><version>4.0.4</version></dependency>
+  <dependency><groupId>org.tribuo</groupId><artifactId>tribuo-regression-tree</artifactId><version>4.3.2</version></dependency>
+  <dependency><groupId>org.tribuo</groupId><artifactId>tribuo-anomaly-libsvm</artifactId><version>4.3.2</version></dependency>
+  <dependency><groupId>org.tribuo</groupId><artifactId>tribuo-classification-tree</artifactId><version>4.3.2</version></dependency>
+  <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
+  <dependency><groupId>org.assertj</groupId><artifactId>assertj-core</artifactId><scope>test</scope></dependency>
+ </dependencies>
+</project>

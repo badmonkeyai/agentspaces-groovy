@@ -35,6 +35,7 @@
   </description>
 
   <dependencies>
+    <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-connect-core</artifactId><version>${agentspaces.version}</version></dependency>
     <dependency>
       <groupId>org.apache.groovy</groupId>
       <artifactId>groovy</artifactId>

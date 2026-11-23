@@ -1,0 +1,160 @@
+{
+  "formatVersion" : 1,
+  "id" : "aff279d3-1f6a-431b-88cc-a24ff2944ab6",
+  "title" : "Market · workflow",
+  "session" : {
+    "configRef" : "workflow.yaml",
+    "defaultGroup" : "market"
+  },
+  "blocks" : [ {
+    "id" : "588fadc1-e730-4dba-9b62-5f18302474a1",
+    "kind" : "markdown",
+    "title" : "Visual workflow",
+    "enabled" : true,
+    "source" : "# Market · workflow\nRun Operations, Data and ML first; Report remains the HTML capstone. This fifth peer publishes a packaged validation AssetCard over the Data notebook’s real dataset, selects the latest-day symbol (alphabetical tie-break), and calls the ML notebook’s predict tool using selected row fields. The final result carries the selected key, a numeric class and prediction JSON. Missing dependencies return waiting without submitting work. Open New → Workflow designer to inspect/edit this saved graph. Synthetic data only; no dispatch or trading orders are executed."
+  }, {
+    "id" : "8c03128b-4810-42ad-b7f5-d09c5d443a9b",
+    "kind" : "code",
+    "title" : "Workflow protocol",
+    "enabled" : true,
+    "source" : "package designer.dbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrecord Input(String runId, String key, double value, String rowsJson) {}\nrecord N_dataset(String runId, String key, double value, String rowsJson) {}\nrecord N_validate(String runId, String key, double value, String rowsJson) {}\nrecord N_select(String runId, String key, double value, String rowsJson) {}\nrecord N_predict(String runId, String key, double value, String rowsJson) {}\n",
+    "role" : "setup"
+  }, {
+    "id" : "0793d138-c945-4a45-8efd-7bc461a27e5e",
+    "kind" : "code",
+    "title" : "Publish provider · validate",
+    "enabled" : true,
+    "source" : "(.publishCatalog console {\n  :name \"market-card-workflow-validate\"\n  :group \"market\"\n  :type \"validate\"\n  :rules {\n    :momentum {\n      :required true\n      :type \"number\"\n    }\n    :volatility {\n      :required true\n      :type \"number\"\n    }\n    :volumeRatio {\n      :required true\n      :type \"number\"\n    }\n  }\n  :sourceAsset \"synthetic-market-features\"\n})",
+    "role" : "publish",
+    "language" : "clojure",
+    "publication" : {
+      "kind" : "asset"
+    }
+  }, {
+    "id" : "77a665ad-dfd9-4b92-9e28-8b171d3c49e1",
+    "kind" : "code",
+    "title" : "Publish workflow AgentCard",
+    "enabled" : true,
+    "source" : "(require '[agentspaces.workflow :as wf])\n(import '(designer.dbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb Input N_dataset N_validate N_select N_predict))\n(defn visual-finite [n] (let [v (double n)] (when-not (Double/isFinite v) (throw (IllegalArgumentException. \"Non-finite workflow value\"))) v))\n(def visual-definition\n  (wf/workflow {:id \"market-card-workflow\" :defaults {:space \"data\" :key \"runId\" :lease \"2m\" :result-lease \"10m\"}\n    :dependencies {\n  :dataset {\n    :logicalName \"synthetic-market-features\"\n    :protocol \"aspace:cap/data-query\"\n  }\n  :validate {\n    :logicalName \"market-card-workflow-validate\"\n    :protocol \"aspace:cap/data-query\"\n  }\n  :predict {\n    :logicalName \"market-predict\"\n    :protocol \"aspace:cap/asset-invoke\"\n    :operation \"predict\"\n  }\n}\n    :stages [\n      (wf/take :stage_dataset Input {:returns N_dataset} (fn [row ctx] (let [result (wf/query! ctx \"dataset\" {} {:timeout \"5s\"})] (N_dataset. (.runId row) (.key row) (visual-finite (double (count result))) (groovy.json.JsonOutput/toJson result)))))\n      (wf/take :stage_validate N_dataset {:returns N_validate} (fn [row ctx] (let [result (wf/query! ctx \"validate\" {\"view\" \"valid\"} {:timeout \"5s\"})] (N_validate. (.runId row) (.key row) (visual-finite (double (count result))) (groovy.json.JsonOutput/toJson result)))))\n      (wf/take :stage_select N_validate {:returns N_select} (fn [row ctx] (let [picked (ai.badmonkey.agentspaces.groovy.console.WorkflowRows/select (.rowsJson row) \"day\" true \"symbol\" \"momentum\")] (N_select. (.runId row) (get picked \"key\") (double (get picked \"value\")) (get picked \"json\")))))\n      (wf/take :stage_predict N_select {:returns N_predict} (fn [row ctx] (let [result (wf/invoke! ctx \"predict\" \"predict\" {\"momentum\" (ai.badmonkey.agentspaces.groovy.console.WorkflowRows/field (.rowsJson row) \"momentum\") \"volatility\" (ai.badmonkey.agentspaces.groovy.console.WorkflowRows/field (.rowsJson row) \"volatility\") \"volumeRatio\" (ai.badmonkey.agentspaces.groovy.console.WorkflowRows/field (.rowsJson row) \"volumeRatio\")} {:timeout \"5s\"})] (N_predict. (.runId row) (.key row) (visual-finite (Double/parseDouble (get result \"up\"))) (groovy.json.JsonOutput/toJson result)))))\n]}))\n(def visual-publication (wf/publish! console \"market\" visual-definition))\nvisual-publication\n",
+    "role" : "publish",
+    "language" : "clojure",
+    "publication" : {
+      "kind" : "agent"
+    }
+  }, {
+    "id" : "8851873e-c269-4449-98e4-452042217ece",
+    "kind" : "code",
+    "title" : "Submit sample input",
+    "enabled" : true,
+    "source" : "(let [publication (first (filter #(= (get % \"revision\") (get visual-publication \"revision\")) (.publications console)))\n      missing (into {} (filter (fn [[k v]] (not= \"ready\" (get v \"state\"))) (get-in publication [\"workflow\" \"dependencies\"]))) ]\n  (if (seq missing) {:status \"waiting-for-dependencies\" :dependencies missing :next \"Start the providers or join their group, wait for discovery, then rerun this cell. No input was submitted.\"}\n    (do (let [id (str (java.util.UUID/randomUUID))\n      submission (.submitWorkflow console (get visual-publication \"revision\") (Input. id id 7.0 \"[]\"))]\n  (wf/await! submission N_predict {:timeout \"10s\"}))\n)))\n",
+    "role" : "action",
+    "language" : "clojure"
+  } ],
+  "layout" : {
+    "mode" : "stack",
+    "explorerVisible" : true,
+    "workbenchVisible" : true,
+    "workflowDesigner" : {
+      "formatVersion" : 1,
+      "id" : "market-card-workflow",
+      "title" : "Market · workflow",
+      "language" : "clojure",
+      "group" : "market",
+      "space" : "data",
+      "namespace" : "designer.dbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "nodes" : [ {
+        "id" : "input",
+        "kind" : "input",
+        "x" : 30,
+        "y" : 80,
+        "config" : { }
+      }, {
+        "id" : "dataset",
+        "kind" : "query",
+        "x" : 240,
+        "y" : 80,
+        "config" : {
+          "logicalName" : "synthetic-market-features",
+          "parameters" : { }
+        }
+      }, {
+        "id" : "validate",
+        "kind" : "query",
+        "x" : 450,
+        "y" : 80,
+        "config" : {
+          "logicalName" : "market-card-workflow-validate",
+          "starter" : "validate",
+          "provider" : {
+            "sourceAsset" : "synthetic-market-features",
+            "rules" : {
+              "momentum" : {
+                "required" : true,
+                "type" : "number"
+              },
+              "volatility" : {
+                "required" : true,
+                "type" : "number"
+              },
+              "volumeRatio" : {
+                "required" : true,
+                "type" : "number"
+              }
+            }
+          },
+          "parameters" : {
+            "view" : "valid"
+          }
+        }
+      }, {
+        "id" : "select",
+        "kind" : "select",
+        "x" : 660,
+        "y" : 80,
+        "config" : {
+          "sortBy" : "day",
+          "descending" : true,
+          "keyColumn" : "symbol",
+          "valueColumn" : "momentum"
+        }
+      }, {
+        "id" : "predict",
+        "kind" : "invoke",
+        "x" : 870,
+        "y" : 80,
+        "config" : {
+          "logicalName" : "market-predict",
+          "operation" : "predict",
+          "resultField" : "up",
+          "parameters" : {
+            "momentum" : "$row.momentum",
+            "volatility" : "$row.volatility",
+            "volumeRatio" : "$row.volumeRatio"
+          }
+        }
+      }, {
+        "id" : "output",
+        "kind" : "output",
+        "x" : 1080,
+        "y" : 80,
+        "config" : { }
+      } ],
+      "edges" : [ {
+        "from" : "input",
+        "to" : "dataset"
+      }, {
+        "from" : "dataset",
+        "to" : "validate"
+      }, {
+        "from" : "validate",
+        "to" : "select"
+      }, {
+        "from" : "select",
+        "to" : "predict"
+      }, {
+        "from" : "predict",
+        "to" : "output"
+      } ]
+    }
+  }
+}

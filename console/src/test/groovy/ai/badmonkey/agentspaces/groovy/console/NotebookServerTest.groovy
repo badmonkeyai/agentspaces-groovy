@@ -39,7 +39,7 @@ class NotebookServerTest {
             Path manifest=directory.resolve('project.json');ConsoleProject.write(manifest,project)
             Map loaded=ProjectActions.prepare(manifest)
             loaded.entries.each{entry->server.run(entry.document as Map,entry.config as Path,false)}
-            assertThat(server.publications().findAll{it.state=='active'}*.kind).containsExactlyInAnyOrder('asset','model','app')
+            assertThat(server.publications().findAll{it.state=='active'}*.kind).containsExactlyInAnyOrder('asset','model','asset','app')
         }finally{server.close();Files.walk(directory).withCloseable{it.sorted(Comparator.reverseOrder()).forEach{Files.deleteIfExists(it)}}}
     }
 

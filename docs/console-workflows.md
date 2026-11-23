@@ -51,3 +51,7 @@ Use a desktop display, or xvfb on Linux. `WorkflowRecipes` is the source catalog
 **Groovy Recipes** contains collections, closure composition, escaped CSV generation, and date parsing/validation. They run without a peer and perform no file writes. Insert them as notebook cells, or append them to Simple Groovy without replacing existing source.
 
 **Connect** adds REST, REST-to-space import, OIDC metadata, and OAuth2 client credentials. **Charts**, the final category, adds native static line/bar/scatter/histogram/pie plots and a space-derived chart. See [Connect and charts](console-connect-charts.md) for the public demos, build checks, and rendering tradeoffs.
+
+## Managed workflow AgentCards
+
+The **Workflows** recipe category adds Groovy and Clojure definitions with named stages, version isolation, standard card dependencies and one Publish-cell lifecycle. See [Workflow APIs](workflow-api.md) for definitions, publishing, submission and architecture boundaries.

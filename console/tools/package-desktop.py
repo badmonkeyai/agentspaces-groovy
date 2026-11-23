@@ -129,7 +129,7 @@ def main():
         zipped.write(console / 'THIRD-PARTY-ML.md', 'THIRD-PARTY-ML.md')
         zipped.write(console / 'THIRD-PARTY-UI.md', 'THIRD-PARTY-UI.md')
         for dependency in paths:
-            if dependency.name.startswith(('tribuo-', 'olcut-', 'protobuf-java-', 'rsyntaxtextarea-', 'flatlaf-')):
+            if dependency.name.startswith(('tribuo-', 'libsvm-', 'olcut-', 'protobuf-java-', 'rsyntaxtextarea-', 'flatlaf-')):
                 with zipfile.ZipFile(dependency) as vendor:
                     for member in vendor.namelist():
                         if member.upper().startswith('META-INF/') and member.upper().split('/')[-1].startswith(('LICENSE', 'NOTICE')):

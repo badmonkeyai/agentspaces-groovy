@@ -6,6 +6,8 @@
   <name>AgentSpaces Groovy :: Console</name>
   <description>A local multi-block Groovy workspace with AgentSpaces exploration and messaging.</description>
   <dependencies>
+    <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-example-cards</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-connect-core</artifactId><version>${agentspaces.version}</version></dependency>
     <dependency><groupId>org.clojure</groupId><artifactId>clojure</artifactId><version>1.12.7</version></dependency>
     <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-groovy</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-console</artifactId></dependency>
@@ -26,7 +28,7 @@
     <dependency><groupId>org.assertj</groupId><artifactId>assertj-core</artifactId><scope>test</scope></dependency>
     <dependency><groupId>ch.qos.logback</groupId><artifactId>logback-classic</artifactId></dependency>
   </dependencies>
-  <build><resources><resource><directory>src/main/resources</directory></resource><resource><directory>../examples/readiness</directory><targetPath>readiness</targetPath><includes><include>*.agconsole.json</include><include>*.yaml</include></includes></resource><resource><directory>../examples/market</directory><targetPath>market</targetPath><includes><include>*.agconsole.json</include><include>*.yaml</include></includes></resource><resource><directory>../examples/recipes/clojure</directory><targetPath>recipes/clojure</targetPath><includes><include>*.clj</include></includes></resource></resources><plugins>
+  <build><resources><resource><directory>src/main/resources</directory></resource><resource><directory>../examples/readiness</directory><targetPath>readiness</targetPath><includes><include>*.agconsole.json</include><include>*.design.json</include><include>*.yaml</include></includes></resource><resource><directory>../examples/market</directory><targetPath>market</targetPath><includes><include>*.agconsole.json</include><include>*.design.json</include><include>*.yaml</include></includes></resource><resource><directory>../examples/recipes/clojure</directory><targetPath>recipes/clojure</targetPath><includes><include>*.clj</include></includes></resource></resources><plugins>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-enforcer-plugin</artifactId><executions><execution><id>exclude-gpl-ml</id><goals><goal>enforce</goal></goals><configuration><rules><bannedDependencies><excludes><exclude>com.github.haifengl:*</exclude></excludes><searchTransitive>true</searchTransitive><message>SMILE is excluded. Use the approved Apache-2.0 Tribuo ML runtime.</message></bannedDependencies></rules></configuration></execution></executions></plugin>
     <plugin><groupId>org.codehaus.gmavenplus</groupId><artifactId>gmavenplus-plugin</artifactId></plugin>
     <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId><version>3.8.1</version><executions><execution><id>launch-classpath</id><phase>package</phase><goals><goal>build-classpath</goal></goals><configuration><includeScope>runtime</includeScope><outputFile>${project.build.directory}/runtime-classpath.txt</outputFile></configuration></execution></executions></plugin>

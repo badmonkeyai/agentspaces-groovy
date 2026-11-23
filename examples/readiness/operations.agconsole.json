@@ -15,9 +15,9 @@
     "spaceTypes": {
       "shipments": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
       "assets": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$Shipment",
-      "data-requests": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$AssetResult",
       "models": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$PredictionResult",
-      "model-evaluation": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$EvaluationResult"
+      "model-evaluation": "ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol$EvaluationResult",
+      "data": "ai.badmonkey.agentspaces.connect.DataQueryEntries$DataResult"
     }
   },
   "blocks": [
@@ -25,7 +25,7 @@
       "id": "113ba2a0-aad9-4ac7-b7f1-dfe95b91dd5a",
       "kind": "markdown",
       "title": "Three notebooks, one readiness fleet",
-      "source": "# Logistics readiness: operations\nOpen the Readiness notebooks suite from the top menu. Run this notebook first, Data second, and Tribuo third. Each tab has its own peer, matching founding, and shared wire records. Nothing starts merely by opening them.\n\nThis notebook writes 32 **synthetic** shipments and publishes a beacon. Data exposes a signed AssetCard; Tribuo exposes a signed ModelCard with a typed classify protocol. These are advertisements by their serving peers, not new peer identities. Optional client cells are disabled for Run notebook until providers are ready; run them individually afterward.\n\nFor other machines, replace loopback seed/bind/HTTP addresses with reachable addresses. This example uses explicit dev-local TCP and is not an operational readiness model.\n\nRun **Imports and shared wire types** before individual action cells. Imports carry across this notebook until Reset Context; opening a notebook executes nothing. Use the **Objects** tab beside Result to expand returned maps, lists, and record fields.",
+      "source": "# Logistics readiness: operations\nOpen the Readiness notebooks suite from the top menu. Run this notebook first, Data second, and Tribuo third. Each tab has its own peer, matching founding, and shared wire records. Nothing starts merely by opening them.\n\nThis notebook writes 32 **synthetic** shipments and publishes a beacon. Data exposes a signed AssetCard; Tribuo exposes a signed ModelCard with a typed classify protocol. These are advertisements by their serving peers, not new peer identities. Optional client cells are disabled for Run notebook until providers are ready; run them individually afterward.\n\nFor other machines, replace loopback seed/bind/HTTP addresses with reachable addresses. This example uses explicit dev-local TCP and is not an operational readiness model.\n\nRun **Imports and shared wire types** before individual action cells. Imports carry across this notebook until Reset Context; opening a notebook executes nothing. Use the **Objects** tab beside Result to expand returned maps, lists, and record fields.\n\n**Standard protocol path:** Data publishes DataQuery/DataResult on `data`; ML and Report use issuer-pinned DataQueryClient and explicitly decode string-valued columns. ML remains a tabular classifier ModelCard and also publishes a companion `predict` AssetCard for AssetInvocation clients. The final optional client cell demonstrates that standard tool call. Dataset wire names are snapshot-hashed; discover by logicalName and query by the advertised asset name.",
       "role": "action",
       "enabled": true
     },
@@ -35,7 +35,7 @@
       "title": "Imports and shared wire types",
       "enabled": true,
       "role": "setup",
-      "source": "// Run this setup cell first. Its imports apply to later cells in this notebook.\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\nimport ai.badmonkey.agentspaces.api.space.Template\nimport ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.NotebookCharts\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\n\nimport ai.badmonkey.agentspaces.api.ad.AssetCard\nimport ai.badmonkey.agentspaces.api.ad.ModelCard\nimport ai.badmonkey.agentspaces.beacon.BeaconDocumentSource\nimport ai.badmonkey.agentspaces.beacon.BeaconServer\nimport java.net.InetSocketAddress\nimport com.fasterxml.jackson.databind.ObjectMapper\n\n// All three peers use the same typed wire records.\ndef wireTypes = [Shipment, AssetQuery, AssetResult, PredictionRequest, PredictionResult, EvaluationResult]\nwireTypes.each { console.register(it) }\n\n[registeredTypes: wireTypes.collect { it.simpleName }]\n"
+      "source": "// Run this setup cell first. Its imports apply to later cells in this notebook.\nimport java.time.Duration\nimport ai.badmonkey.agentspaces.api.space.Lease\nimport ai.badmonkey.agentspaces.api.space.Template\nimport ai.badmonkey.agentspaces.groovy.console.ReadinessExamples\nimport ai.badmonkey.agentspaces.groovy.console.NotebookCharts\nimport ai.badmonkey.agentspaces.groovy.console.readiness.ReadinessProtocol.*\n\nimport ai.badmonkey.agentspaces.api.ad.AssetCard\nimport ai.badmonkey.agentspaces.api.ad.ModelCard\nimport ai.badmonkey.agentspaces.beacon.BeaconDocumentSource\nimport ai.badmonkey.agentspaces.beacon.BeaconServer\nimport java.net.InetSocketAddress\nimport com.fasterxml.jackson.databind.ObjectMapper\n\n// All three peers use the same typed wire records.\ndef wireTypes = [Shipment, PredictionRequest, PredictionResult, EvaluationResult]\nwireTypes.each { console.register(it) }\n\n[registeredTypes: wireTypes.collect { it.simpleName }]\n\nimport ai.badmonkey.agentspaces.connect.DataQueryClient\nimport ai.badmonkey.agentspaces.connect.DataQueryEntries.*\nimport ai.badmonkey.agentspaces.connect.AssetInvocations\nimport ai.badmonkey.agentspaces.connect.AssetInvocations.*\n[DataQuery, DataResult, AssetInvocation, AssetInvocationResult].each { console.register(it) }\n"
     },
     {
       "id": "4bb579a1-7540-4bcd-8514-634f6ef0e93d",
@@ -65,7 +65,7 @@
       "id": "d238b6e8-89d5-43f4-882a-e7fb067551a4",
       "kind": "markdown",
       "title": "Use the providers",
-      "source": "Run these client cells after Data and Tribuo are running. They discover the card, check the protocol advertised by the provider, and use a fresh correlation id. A timeout does not cancel remote work. Card refresh stops with its publishing worker; cached cards expire after at most 60 seconds.",
+      "source": "Run these client cells after Data and Tribuo are running. They discover the card, check the protocol advertised by the provider, and use a fresh correlation id. A timeout does not cancel remote work. Card refresh stops with its publishing worker; cached cards expire after at most 60 seconds.\n\n**Standard protocol path:** Data publishes DataQuery/DataResult on `data`; ML and Report use issuer-pinned DataQueryClient and explicitly decode string-valued columns. ML remains a tabular classifier ModelCard and also publishes a companion `predict` AssetCard for AssetInvocation clients. The final optional client cell demonstrates that standard tool call. Dataset wire names are snapshot-hashed; discover by logicalName and query by the advertised asset name.",
       "role": "action",
       "enabled": true
     },
@@ -73,7 +73,7 @@
       "id": "17226914-035b-4ecd-9874-ad27aae8e9e6",
       "kind": "code",
       "title": "Query the advertised asset",
-      "source": "// Discover the provider, then check the advertised request and row contracts.\nprintln 'Waiting up to 20 seconds for Data AssetCard discovery.'\ndef card = ReadinessExamples.awaitAsset(group('readiness'))\nassert card.access().requestType == AssetQuery.name : 'Incompatible data query protocol'\nassert card.shape() == 'readiness.row.v1'\n\n// A fresh ID correlates this request with exactly its matching response.\ndef requestId = UUID.randomUUID().toString()\ndef lane = group('readiness').space(card.access().space)\nlane.write(new AssetQuery(requestId, card.asset()), Lease.of(Duration.ofSeconds(30)), [(card.access().requestTag): card.access().requestTagValue])\n\ndef reply = lane.read(AssetResult, timeout: '10s', where: [requestId: requestId])\n    .orElseThrow()\ndef rows = new ObjectMapper().readValue(reply.rowsJson(), List)\n\n[asset: card.asset(), rowCount: rows.size(), preview: rows.take(5)]\n",
+      "source": "def card = ReadinessExamples.awaitAsset(group('readiness'))\ndef client = new DataQueryClient(group('readiness').space('data'), 'readiness-operations', Set.of(card.issuer()))\ndef fetched = client.fetch(card.asset(), [:], Duration.ofSeconds(3)).orElseThrow()\nassert !fetched.result().error() : fetched.result().error()\n[asset:card.asset(), rowCount:fetched.result().rows().size(), fromCache:fetched.fromCache(), preview:fetched.result().rows().take(5)]\n",
       "role": "action",
       "enabled": false
     },
@@ -84,6 +84,14 @@
       "source": "// Run Data and ML first; keep their publishing workers active.\nprintln 'Waiting up to 20 seconds for Tribuo ModelCard discovery.'\ndef card = ReadinessExamples.awaitModel(group('readiness'))\nassert card.limits().requestType == PredictionRequest.name : 'Incompatible prediction protocol'\n\n// Ask the model to classify one synthetic shipment with limited delivery slack.\ndef requestId = UUID.randomUUID().toString()\ndef lane = group('readiness').space(card.limits().space)\ndef request = new PredictionRequest(requestId, card.name(), 0.85d, 850d, 6d)\nlane.write(request, Lease.of(Duration.ofSeconds(30)), [(card.limits().requestTag): card.limits().requestTagValue])\n\ndef result = lane.read(PredictionResult, timeout: '10s', where: [requestId: requestId])\n    .orElseThrow()\nassert result.model() == card.name() && result.version() == card.version()\nassert result.late() in [0, 1]\n\nresult\n",
       "role": "action",
       "enabled": false
+    },
+    {
+      "id": "48f290b3-2d5e-4539-aded-42d4ed79ef71",
+      "kind": "code",
+      "title": "Use the classifier through AssetInvocation",
+      "enabled": false,
+      "role": "action",
+      "source": "// A classifier stays a ModelCard. Its companion AssetCard is a standard agent tool.\ndef g = group('readiness')\ndef model = ReadinessExamples.awaitModel(g)\ndef tool = ReadinessExamples.awaitAvailable('readiness-predict tool', Duration.ofSeconds(20)) {\n    g.discovery().find(AssetCard) { it.asset() == model.limits().toolAsset && it.issuer() == model.issuer() }.find()\n}\ndef answer = AssetInvocations.invoke(g.space('data'), tool, 'predict',\n    [utilization:'0.85', distanceKm:'850', slackHours:'6'], Duration.ofSeconds(3)).get()\nassert answer.ok() : answer.error()\ndef result = answer.result()\nassert result.model == model.name() && result.version == model.version()\n[protocol:'aspace:cap/asset-invoke', invocationId:answer.invocationId(), model:result.model,\n version:result.version, late:Integer.parseInt(result.late), label:result.label]\n"
     }
   ],
   "formatVersion": 1

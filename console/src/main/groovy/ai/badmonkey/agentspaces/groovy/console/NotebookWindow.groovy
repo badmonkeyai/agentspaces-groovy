@@ -31,6 +31,9 @@ class NotebookWindow {
     final JPanel spaceDetails=new JPanel(new BorderLayout())
     final CollaborationPanel collaboration
     final ProjectActions projects=new ProjectActions(this)
+    JButton runAllButton
+    NotebookRunAll runAll
+    final Map<WorkspaceWindow,Map> tabFlashes=[:]
     JButton closeTabButton
     final List<WorkspaceWindow> notebooks=[]
     boolean closingAll=false
@@ -50,10 +53,16 @@ class NotebookWindow {
         bottomViews.addTab('Execution',notebookOutput);bottomViews.addTab('Errors',errors)
         def menu=new JPanel(new FlowLayout(FlowLayout.LEFT))
         def create=WorkspaceWindow.button('New'){}
-        create.addActionListener{popup(create,['New window':{newWindow()},'New notebook':{addNotebook(WorkspaceStore.empty())},'New Groovy File':{addNotebook(NotebookTemplates.simple())},'New Clojure notebook':{Map cljDoc=NotebookFiles.clojure('(+ 20 22)');cljDoc.layout.mode='stack';addNotebook(cljDoc)},'New Clojure File':{addNotebook(NotebookFiles.clojure(';; Clojure notebook\n(+ 20 22)'))}])};menu.add(create)
+        create.addActionListener{popup(create,['New window':{newWindow()},'New notebook':{addNotebook(WorkspaceStore.empty())},'Workflow designer…':{WorkflowDesigner.open(this)},'New Groovy File':{addNotebook(NotebookTemplates.simple())},'New Clojure notebook':{Map cljDoc=NotebookFiles.clojure('(+ 20 22)');cljDoc.layout.mode='stack';addNotebook(cljDoc)},'New Clojure File':{addNotebook(NotebookFiles.clojure(';; Clojure notebook\n(+ 20 22)'))}])};menu.add(create)
         def load=WorkspaceWindow.button('Load'){}
-        load.addActionListener{popup(load,['Getting started':{addNotebook(NotebookTemplates.tutorial())},'Readiness Notebooks':{ReadinessNotebooks.openAll(this)},'Clojure market analysis':{MarketNotebooks.openAll(this)}])};menu.add(load)
+        load.addActionListener{popup(load,['Getting started':{addNotebook(NotebookTemplates.tutorial())},'Readiness Notebooks':{ReadinessNotebooks.openAll(this)},'Clojure market analysis':{MarketNotebooks.openAll(this)},'Card catalog · Groovy':{CatalogNotebooks.open(this,'groovy')},'Card catalog · Clojure':{CatalogNotebooks.open(this,'clojure')}])};menu.add(load)
         menu.add(WorkspaceWindow.button('Open notebook / script…'){open()})
+        runAllButton=WorkspaceWindow.button('Run all notebooks'){runAll.start()}
+        runAllButton.icon=new NotebookIcons('play');runAllButton.text='';runAllButton.toolTipText='Run all notebooks left to right; wait for completion, then pause 2 seconds before the next tab'
+        runAllButton.accessibleContext.accessibleName='Run all notebooks';menu.add(runAllButton)
+        runAll=new NotebookRunAll({new ArrayList(notebooks)},{WorkspaceWindow page->
+            editors.selectedIndex=notebooks.indexOf(page);page.runNotebookAsync()
+        },{WorkspaceWindow page->flashTab(page)},{String text,boolean running->status.text=text;runAllButton.enabled=!running&&!notebooks.empty})
         def print=WorkspaceWindow.button('Export all notebooks as HTML'){projects.exportHtml()};print.icon=new NotebookIcons('print');print.text='';print.toolTipText='Export all notebooks as one HTML presentation';menu.add(print)
         def projectButton=WorkspaceWindow.button('Project…'){};projectButton.icon=new NotebookIcons('project');projectButton.text='';projectButton.toolTipText='Project · save, open, import, export'
         projectButton.addActionListener{
@@ -106,7 +115,7 @@ class NotebookWindow {
         editors.addChangeListener{activate()}
         frame.setSize(1580,1000);frame.minimumSize=new Dimension(1120,700);frame.setLocationByPlatform(true)
         frame.defaultCloseOperation=WindowConstants.DO_NOTHING_ON_CLOSE
-        frame.addWindowListener(new WindowAdapter(){@Override void windowClosing(WindowEvent e){closingAll=true;closeNext()}})
+        frame.addWindowListener(new WindowAdapter(){@Override void windowClosing(WindowEvent e){closingAll=true;runAll.close();closeNext()}})
         addNotebook(doc,file,config);frame.visible=true
         WorkspaceWindow.later{body.dividerLocation=240;main.dividerLocation=Math.max(440,frame.width-690);content.dividerLocation=Math.max(250,(int)content.height-bottomHeight-5)}
     }
@@ -165,8 +174,8 @@ class NotebookWindow {
         page.notebookChanged={refreshTitles();collaboration.notebookChanged(page)}
         page.onClosed={removeNotebook(page)}
         page.footer.addPropertyChangeListener('text',{event->
-            if(SwingUtilities.isEventDispatchThread()){if(active()?.is(page))status.text=page.footer.text;if(page.footer.text.startsWith('Saved '))projectExplorer.refresh()}
-            else WorkspaceWindow.later{if(active()?.is(page))status.text=page.footer.text}
+            if(SwingUtilities.isEventDispatchThread()){if(active()?.is(page)&&!runAll.running)status.text=page.footer.text;if(page.footer.text.startsWith('Saved '))projectExplorer.refresh()}
+            else WorkspaceWindow.later{if(active()?.is(page)&&!runAll.running)status.text=page.footer.text}
         } as java.beans.PropertyChangeListener)
         notebooks.add(page);editors.addTab(doc.title as String,page.notebookPanel)
         int i=notebooks.indexOf(page)
@@ -194,6 +203,7 @@ class NotebookWindow {
         notebooks.each{it.setViewActive(it.is(page))}
         ((CardLayout)workspaceDeck.layout).show(workspaceDeck,page==null&&collaboration.session==null?'welcome':'workspace')
         closeTabButton.enabled=page!=null
+        runAllButton.enabled=!runAll.running&&!notebooks.empty
         if(page==null){status.text='No notebooks open · create or open a notebook above';frame.title='AgentSpaces Groovy Notebooks'}
         [left,right,bottom].each{it.removeAll()}
         left.add(leftViews,BorderLayout.CENTER);right.add(rightViews,BorderLayout.CENTER);bottom.add(bottomViews,BorderLayout.CENTER)
@@ -207,12 +217,28 @@ class NotebookWindow {
             right.add(rightViews,BorderLayout.CENTER)
             notebookOutput.removeAll();notebookOutput.add(page.outputPanel,BorderLayout.CENTER)
             // Bind the visible status strip to this notebook without changing its script context.
-            status.text='Selected notebook: '+page.document.title+' · each tab owns its own peer session'
+            if(!runAll.running)status.text='Selected notebook: '+page.document.title+' · each tab owns its own peer session'
             frame.title=page.document.title+' - AgentSpaces Groovy Notebooks'
         }
         [left,right,bottom].each{it.revalidate();it.repaint()}
     }
+    void flashTab(WorkspaceWindow page){
+        int index=notebooks.indexOf(page);if(index<0)return
+        def component=editors.getTabComponentAt(index)
+        if(!(component instanceof JPanel))return
+        Map prior=tabFlashes[page]
+        prior?.timer?.stop()
+        Map original=prior?:[component:component,color:component.background,opaque:component.opaque]
+        component.opaque=true;component.background=NotebookTheme.MINT;component.repaint()
+        def timer=new javax.swing.Timer(1200,{event->clearTabFlash(page)} as ActionListener);timer.repeats=false
+        tabFlashes[page]=original+[timer:timer];timer.start()
+    }
+    void clearTabFlash(WorkspaceWindow page){
+        Map flash=tabFlashes.remove(page);if(flash==null)return
+        flash.timer.stop();flash.component.background=flash.color;flash.component.opaque=flash.opaque;flash.component.repaint()
+    }
     void removeNotebook(WorkspaceWindow page){
+        clearTabFlash(page)
         collaboration.editorClosed(page)
         int i=notebooks.indexOf(page)
         if(i>=0){notebooks.remove(i);editors.removeTabAt(i)}
@@ -248,6 +274,7 @@ class NotebookWindow {
     }
     /** Noninteractive disposal for desktop fixtures; normal users close with recovery prompts. */
     void dispose(){
+        runAll.close();new ArrayList(tabFlashes.keySet()).each{clearTabFlash(it)}
         notebooks.toList().each{page->page.timer.stop();page.layoutTimer.stop();page.recoveryTimer.stop();page.browseTimer.stop();page.objectForm?.dialog?.dispose();page.chartDialogs.toList().each{it.dispose()};page.observations?.close();page.kernel.close();OutputRouter.detach(page.sessionSink);page.frame.dispose();page.io.shutdownNow();page.persistence.shutdownNow()}
         notebooks.clear();projectExplorer.close();collaboration.close();frame.dispose()
     }

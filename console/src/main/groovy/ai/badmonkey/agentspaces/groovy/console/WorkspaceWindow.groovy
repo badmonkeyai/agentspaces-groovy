@@ -33,6 +33,10 @@ class WorkspaceWindow {
     final Map<String, StringBuilder> output = new ConcurrentHashMap<>()
     final Set<String> dirtyOutput = ConcurrentHashMap.newKeySet()
     final Map<String, String> executedSources = new ConcurrentHashMap<>()
+    final Set<String> clearedResults=ConcurrentHashMap.newKeySet()
+    final Map<String,Long> resultEpochs=new ConcurrentHashMap<>()
+    final Map<String,List<JDialog>> resultWindows=[:]
+    String outputObjectsCell
     final ResultObjectTree outputObjects=new ResultObjectTree()
     final JPanel stack = new JPanel()
     final Set<String> dirtyLayout=new LinkedHashSet<>()
@@ -45,6 +49,7 @@ class WorkspaceWindow {
     JTabbedPane fleetViews
     FleetCardBrowser cardBrowser
     final JTextArea cardDetails=new JTextArea()
+    CardDetailsView cardProperties
     JComponent cardDetailsPanel
     Map selectedCard
     Closure onDiscovery={}
@@ -278,8 +283,19 @@ class WorkspaceWindow {
         contentPanel.add(button('Refresh manifests / holders / quota') { background { requireObservations(); def result=pretty(observations.content());later { content.text=result } } },BorderLayout.SOUTH)
         sharedFilesPanel=new SharedFilesPanel(this,contentPanel)
         cardDetails.editable=false;cardDetails.font=new Font(Font.MONOSPACED,Font.PLAIN,12)
-        cardDetailsPanel=new JPanel(new BorderLayout(4,4));cardDetailsPanel.add(new JScrollPane(cardDetails),BorderLayout.CENTER)
-        cardDetailsPanel.add(button('Browse bound space'){browseCard()},BorderLayout.SOUTH)
+        cardDetailsPanel=new JPanel(new BorderLayout(4,4));cardProperties=new CardDetailsView(cardDetails);cardDetailsPanel.add(cardProperties,BorderLayout.CENTER)
+        def cardActions=new JPanel(new java.awt.GridLayout(1,2,4,0))
+        cardActions.add(button('Browse bound space'){browseCard()})
+        cardActions.add(button('Open application'){
+            try{
+                String address=selectedCard?.kind=='app'?selectedCard?.card?.url:null
+                if(!address){footer.text='Select an AppCard with a URL first.';return}
+                URI uri=URI.create(address)
+                if(!(uri.scheme in ['http','https']))throw new IllegalArgumentException('Application URL must use HTTP or HTTPS')
+                Desktop.desktop.browse(uri)
+            }catch(Exception error){footer.text='Cannot open application: '+error.message}
+        })
+        cardDetailsPanel.add(cardActions,BorderLayout.SOUTH)
         tabs.addTab('Card details',cardDetailsPanel)
         tabs
     }
@@ -383,8 +399,8 @@ class WorkspaceWindow {
                 def toolsButton=button('Output…'){}
                 toolsButton.addActionListener{
                     def popup=new JPopupMenu()
-                    def inspect=new JMenuItem('Inspect last result');inspect.addActionListener{ConsoleAdapter.inspect(kernel.runs[b.id]?.result)};popup.add(inspect)
-                    def clear=new JMenuItem('Clear this cell output');clear.addActionListener{output.remove(b.id);dirtyOutput.add(b.id)};popup.add(clear)
+                    def inspect=new JMenuItem('Inspect last result');inspect.addActionListener{ConsoleAdapter.inspect(displayRun(b.id as String)?.result)};popup.add(inspect)
+                    def clear=new JMenuItem('Clear this cell output');clear.addActionListener{clearCellOutput(b.id as String)};popup.add(clear)
                     popup.show(toolsButton,0,toolsButton.height)
                 };runBar.add(toolsButton)
                 if(document.layout.mode=='simple')inner.add(runBar,BorderLayout.NORTH)
@@ -395,7 +411,8 @@ class WorkspaceWindow {
                 def results=new JTabbedPane();results.addTab('Result',new JScrollPane(out));view.resultTabs=results
                 view.objects=new ResultObjectTree();results.addTab('Objects',view.objects)
                 results.addChangeListener{view.resultRevision=(view.resultRevision?:0)+1;queueLayout(b.id as String)}
-                if(kernel.runs[b.id]?.containsKey('result'))view.objects.setSnapshot(SnapshotValues.freeze(kernel.runs[b.id].result))
+                if(displayRun(b.id as String)?.containsKey('result'))view.objects.setSnapshot(SnapshotValues.freeze(displayRun(b.id as String).result))
+                installResultPopup(results,b.id as String)
                 def content=new JPanel();content.layout=new BoxLayout(content,BoxLayout.Y_AXIS);content.background=NotebookTheme.CARD
                 content.add(editor);content.add(results)
                 inner.add(document.layout.mode=='simple'?editor:content,BorderLayout.CENTER)
@@ -424,7 +441,7 @@ class WorkspaceWindow {
             if(document.layout.mode=='simple'){heading.visible=false;card.maximumSize=new Dimension(Integer.MAX_VALUE,Integer.MAX_VALUE);card.preferredSize=new Dimension(650,620)}
             NotebookScrolling.install(card)
             installDrop(card,blockIndex);stack.add(card);cards[b.id]=view
-            if(NotebookCharts.isChart(kernel.runs[b.id]?.result))renderChart(b.id as String,kernel.runs[b.id].result as Map)
+            if(NotebookCharts.isChart(displayRun(b.id as String)?.result))renderChart(b.id as String,displayRun(b.id as String).result as Map)
             if(document.layout.mode!='simple')stack.add(insertionBar(blockIndex+1))
         }
         stack.revalidate();stack.repaint();queueLayout();frame.title=document.title+' - AgentSpaces Groovy Console'
@@ -606,7 +623,8 @@ class WorkspaceWindow {
                 List names=kernel.runtime!=null?kernel.runtime.context(g).group().spaceNames().toList():(document.layout.spaceTypes?.keySet()?.toList()?:[])
                 output=names.find{it!=s}?:s
             }
-            List<Map> inserted=RecipeBook.build(id,g,s,output)
+            List<Map> inserted=id.startsWith('catalog-')?CatalogRecipes.build(id,g,markdownBase()):RecipeBook.build(id,g,s,output)
+            if(id.startsWith('catalog-')&&document.publication==null)document.publication=[role:inserted.last().publication.kind,publishCell:inserted.last().id]
             if(id.startsWith('publish-')&&document.publication==null)document.publication=[role:id.substring('publish-'.length()),publishCell:inserted.last().id]
             insertCells(inserted)
         }catch(Exception e){message(e.message)}
@@ -667,14 +685,17 @@ class WorkspaceWindow {
         catch(Exception e){message(e.message)}
     }
     void openDocument(Map doc,Path path){if(openNotebook!=null)openNotebook.call(doc,path);else new NotebookWindow(doc,path)}
-    void runNotebook(){
-        if(sharedLink!=null&&!sharedLink.runtimeReady){message('Connect the notebook’s data spaces before running cells.');return}
-        if(notebookRunning||peerStarting)return
+    void runNotebook(){runNotebookAsync()}
+    CompletableFuture runNotebookAsync(){
+        def completion=new CompletableFuture()
+        if(sharedLink!=null&&!sharedLink.runtimeReady){message('Connect the notebook’s data spaces before running cells.');return CompletableFuture.failedFuture(new IllegalStateException('Connect the notebook’s data spaces before running cells.'))}
+        if(notebookRunning||peerStarting)return CompletableFuture.failedFuture(new IllegalStateException('Notebook is already running or starting'))
         Closure execute={
             notebookRunning=true;runNotebookButton.enabled=false;notebookState.text='Running…'
             kernel.runNotebook(document.blocks.collect{new LinkedHashMap(it)+[notebookIdentity:NotebookPublications.context(copyDocument())]}).whenComplete { value,error ->later{
                 notebookRunning=false;runNotebookButton.enabled=true
                 notebookState.text=error==null?'✓ Notebook complete':'Failed: '+rootCause(error).message
+                if(error==null)completion.complete(value);else completion.completeExceptionally(error)
                 if(error==null&&observations!=null){
                     def preferred=document.layout.browser
                     if(preferred){group.selectedItem=preferred.group;space.selectedItem=preferred.space;type.selectedItem=preferred.type}
@@ -682,8 +703,9 @@ class WorkspaceWindow {
                 }
             }}
         }
-        if(kernel.runtime==null&&(explicitConfig!=null||document.session.configRef||document.layout.template=='orders'))startSession(execute)
+        if(kernel.runtime==null&&(explicitConfig!=null||document.session.configRef||document.layout.template=='orders'))startSession(execute,{Throwable error->completion.completeExceptionally(error)})
         else execute.call()
+        completion
     }
     void chooseBrowserType(String g,String s){
         String preferred=document.layout.spaceTypes?.get(s) ?: (document.layout.browser?.space==s?document.layout.browser?.type:null)
@@ -849,10 +871,10 @@ class WorkspaceWindow {
         }
         if(!scheduled){sendBusy=false;sendEntryButton.enabled=true;sendStatus('Not sent: workspace tools are busy. Try Preview again.',true)}
     }
-    void startSession(Closure after = {}) {
-        if(sharedLink!=null&&explicitConfig==null){message('Notebook connection metadata has not arrived yet.');return}
+    void startSession(Closure after = {},Closure failed={Throwable ignored->}) {
+        if(sharedLink!=null&&explicitConfig==null){message('Notebook connection metadata has not arrived yet.');failed.call(new IllegalStateException('Notebook connection metadata has not arrived yet.'));return}
         if(kernel.runtime!=null){after.call();return}
-        if(peerStarting)return
+        if(peerStarting){failed.call(new IllegalStateException('Peer is already starting'));return}
         Path cfg=explicitConfig
         if(cfg==null) {
             try { if(file!=null && document.session.configRef)cfg=WorkspaceStore.configPath(file,document.session.configRef as String) }
@@ -860,10 +882,10 @@ class WorkspaceWindow {
         }
         if(cfg==null && document.layout.template=='orders'){cfg=NotebookTemplates.localConfiguration();explicitConfig=cfg}
         if(cfg==null){chooseYamlConfig();cfg=explicitConfig}
-        if(cfg==null)return
+        if(cfg==null){failed.call(new IllegalStateException('Choose a peer configuration before running this notebook'));return}
         peerStarting=true;runNotebookButton.enabled=false;notebookState.text='Starting peer…'
         def startup=kernel.start(cfg,document.session.defaultGroup as String)
-        startup.whenComplete{v,e->if(e!=null)later{peerStarting=false;runNotebookButton.enabled=true;notebookState.text='Peer startup failed: '+rootCause(e).message;if(sharedLink!=null){sharedLink.connecting=false;sharedLink.runtimeReady=false;sharedLink.connectionStatus.text=notebookState.text}}}
+        startup.whenComplete{v,e->if(e!=null)later{peerStarting=false;runNotebookButton.enabled=true;notebookState.text='Peer startup failed: '+rootCause(e).message;failed.call(rootCause(e));if(sharedLink!=null){sharedLink.connecting=false;sharedLink.runtimeReady=false;sharedLink.connectionStatus.text=notebookState.text}}}
         future(startup) {
             control {
                 def adapter=kernel instanceof IsolatedSession?new RemoteObservation(kernel):new ObservationAdapter(kernel.runtime)
@@ -956,8 +978,8 @@ class WorkspaceWindow {
         Map runs=[:]
         kernel.runs.each{id,run->
             Map copy=[:];['id','state','generation','source','sourceHash','started','finished'].each{k->if(run.containsKey(k))copy[k]=run[k]}
-            if(run.containsKey('result'))copy.result=run.result
-            if(run.error){def text=new StringWriter();run.error.printStackTrace(new PrintWriter(text));copy.error=text.toString()}
+            if(!clearedResults.contains(id)&&run.containsKey('result'))copy.result=run.result
+            if(!clearedResults.contains(id)&&run.error){def text=new StringWriter();run.error.printStackTrace(new PrintWriter(text));copy.error=text.toString()}
             runs[id]=copy
         }
         [outputs:buffers,runs:runs,statuses:new LinkedHashMap(statuses),
@@ -1101,6 +1123,7 @@ class WorkspaceWindow {
     }
     void showCard(Map row,boolean reveal){
         selectedCard=row
+        cardProperties.showCard(row)
         cardDetails.text=row.kind.capitalize()+'Card · '+row.title+'\nGroup: '+row.group+'\nIssuer: '+row.issuer+'\nSpace bindings: '+(row.spaces?row.spaces.join(', '):'None declared')+'\n\n'+pretty(row.card)
         cardDetails.caretPosition=0
         if(reveal){onCardInspection.call();if(toolsPanel instanceof JTabbedPane)((JTabbedPane)toolsPanel).selectedComponent=cardDetailsPanel}
@@ -1169,15 +1192,42 @@ class WorkspaceWindow {
         if(event.generation!=null && event.generation!=kernel.generation)return
         if(event.state=='failed')onFailure.call(event)
         if(event.block){
+            if(event.state in ['compiling','failed','cancelled']||event.containsKey('result'))clearedResults.remove(event.block as String)
             if(event.state){statuses[event.block as String]=event.state as String;later{notebookChanged?.call()}}
             if(event.output){append(event.block as String,event.output as String);append('__execution__',event.output as String)}
             if(event.state in ['failed','cancelled']){
                 def writer=new StringWriter();event.error?.printStackTrace(new PrintWriter(writer));append(event.block as String,writer.toString());append('__execution__',writer.toString())
             }
-            if(event.state in ['succeeded','active']&&event.containsKey('result')){Object snapshot=SnapshotValues.freeze(event.result);later{cards[event.block]?.objects?.setSnapshot(snapshot);outputObjects.setSnapshot(snapshot)}}
-            if(event.state in ['succeeded','active']&&NotebookCharts.isChart(event.result)){later{renderChart(event.block as String,event.result as Map)}}
+            if(event.state in ['succeeded','active']&&event.containsKey('result')){Object snapshot=SnapshotValues.freeze(event.result);long epoch=resultEpochs[event.block]?:0;later{if((resultEpochs[event.block]?:0)==epoch){cards[event.block]?.objects?.setSnapshot(snapshot);outputObjects.setSnapshot(snapshot);outputObjectsCell=event.block}}}
+            if(event.state in ['succeeded','active']&&NotebookCharts.isChart(event.result)){long epoch=resultEpochs[event.block]?:0;later{if((resultEpochs[event.block]?:0)==epoch)renderChart(event.block as String,event.result as Map)}}
             if(event.state in ['succeeded','active']&&event.result!=null){String result='\nResult: '+(NotebookCharts.isChart(event.result)?'Chart: '+event.result.title:String.valueOf(event.result))+'\n';append(event.block as String,result);append('__execution__',result)}
         } else if(event.message)append('__session__',(event.message as String)+'\n')
+    }
+    Map displayRun(String id){
+        Map run=kernel.runs[id]
+        clearedResults.contains(id)?run?.findAll{k,v->!(k in ['result','error'])}:run
+    }
+    void installResultPopup(Component component,String id){
+        def popup=new JPopupMenu()
+        def clear=new JMenuItem('Clear output');clear.addActionListener{clearCellOutput(id)};popup.add(clear)
+        def attach
+        attach={Component child->
+            if(child instanceof JComponent)child.componentPopupMenu=popup
+            if(child instanceof Container)child.components.each{attach(it)}
+        };attach(component)
+    }
+    void clearCellOutput(String id){
+        clearedResults.add(id);resultEpochs[id]=(resultEpochs[id]?:0)+1
+        output.remove(id);dirtyOutput.add(id)
+        Map view=cards[id]
+        if(view?.out!=null)view.out.text=''
+        view?.objects?.setSnapshot(null)
+        if(view?.resultTabs){int index=view.resultTabs.indexOfTab('Chart');if(index>=0)view.resultTabs.removeTabAt(index)}
+        resultWindows.remove(id)?.toList()?.each{it.dispose()}
+        if(outputObjectsCell==id){outputObjects.setSnapshot(null);outputObjectsCell=null}
+        if(view!=null)view.resultRevision=(view.resultRevision?:0)+1
+        queueLayout(id)
+        footer.text='Cell output cleared.'
     }
     void renderChart(String id,Map spec){
         def view=cards[id]
@@ -1197,10 +1247,12 @@ class WorkspaceWindow {
                 if(chartDialogs.size()>=8){message('Close a chart window before opening another.');return}
                 def dialog=new JDialog(dialogParent,'Chart · '+spec.title,Dialog.ModalityType.MODELESS)
                 dialog.defaultCloseOperation=WindowConstants.DISPOSE_ON_CLOSE
-                chartDialogs.add(dialog);dialog.addWindowListener(new WindowAdapter(){@Override void windowClosed(WindowEvent event){chartDialogs.remove(dialog)}})
-                dialog.add(new JScrollPane(new JLabel(image)));dialog.setSize(800,500);dialog.setLocationRelativeTo(dialogParent);dialog.visible=true
+                resultWindows.computeIfAbsent(id){[]}.add(dialog)
+                chartDialogs.add(dialog);dialog.addWindowListener(new WindowAdapter(){@Override void windowClosed(WindowEvent event){chartDialogs.remove(dialog);resultWindows[id]?.remove(dialog)}})
+                def chartContent=new JScrollPane(new JLabel(image));installResultPopup(chartContent,id);dialog.add(chartContent);dialog.setSize(800,500);dialog.setLocationRelativeTo(dialogParent);dialog.visible=true
             },BorderLayout.SOUTH)
             int index=tabs.indexOfTab('Chart');if(index>=0)tabs.setComponentAt(index,panel);else tabs.addTab('Chart',panel)
+            installResultPopup(panel,id)
             tabs.selectedComponent=panel
             fitCodeCells();view.card.revalidate();stack.revalidate()
             later{if(cards[id]?.is(view)){SwingUtilities.getWindowAncestor(stack)?.validate();SwingUtilities.getWindowAncestor(stack)?.validate();if(selectedBlock==id)view.resultTabs.scrollRectToVisible(new Rectangle(0,0,view.resultTabs.width,view.resultTabs.height))}}

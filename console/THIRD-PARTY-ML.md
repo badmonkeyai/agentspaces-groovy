@@ -6,7 +6,8 @@ The following resolved runtime additions were checked against their Maven POM li
 
 | Artifacts | Version | Declared licence |
 |---|---|---|
-| Tribuo classification-tree, classification-core, core, util-onnx, data, util-tokenization, math, common-tree | 4.3.2 | Apache-2.0 |
+| Tribuo classification-tree, classification-core, core, util-onnx, data, util-tokenization, math, common-tree, regression-tree, regression-core, anomaly-libsvm, anomaly-core, common-libsvm | 4.3.2 | Apache-2.0 |
+| LibSVM | 3.25 | BSD-3-Clause |
 | OLCUT core and config-protobuf | 5.3.1 | BSD-2-Clause |
 | Protocol Buffers Java | 3.25.6 | BSD-3-Clause |
 | JLine terminal, native, reader, builtins, style, terminal-jansi | 3.27.1 | BSD |
@@ -15,3 +16,5 @@ The following resolved runtime additions were checked against their Maven POM li
 | OpenCSV (also already used by the data dependencies) | 3.8 | Apache-2.0 |
 
 Dependency jars retain their own notices. The desktop packaging tool also copies available ML-jar LICENSE/NOTICE resources into the archive. Review this ledger when changing the pinned ML graph. The Maven enforcer rejects `com.github.haifengl:*`, and the integration test verifies the retired SMILE KNN class cannot load. The former readiness-ml profile has been removed; ordinary launch and packaging include Tribuo.
+
+The card catalog adds CART regression and one-class SVM anomaly detection using Tribuo 4.3.2. The added Tribuo and LibSVM Maven POM licence declarations were checked on 2026-11-22. These models remain non-LLM ModelCards.

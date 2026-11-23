@@ -13,6 +13,7 @@ class NotebookServer implements AutoCloseable {
             String group=input.group
             def g=kernel.runtime.context(group).group()
             ReadinessExamples.awaitAvailable('declared notebook input '+input,java.time.Duration.ofSeconds((input.timeoutSeconds?:20) as long)){
+                if(input.assetLogicalName)return g.discovery().find(AssetCard){it.access().logicalName==input.assetLogicalName}.find()
                 if(input.asset)return g.discovery().find(AssetCard){it.asset()==input.asset}.find()
                 if(input.model)return g.discovery().find(ModelCard){it.name()==input.model}.find()
                 if(input.space&&input.type){

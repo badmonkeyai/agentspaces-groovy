@@ -57,6 +57,7 @@ class MarketSuiteTest {
             assertThat(html).contains('Coordinated market watchlist','ALFA','market-direction-cart','synthetic-market-features')
             ConsolePeerTest.until{ops.evaluate(WorkspaceStore.block('code','Discover report','group("market").discovery().find(ai.badmonkey.agentspaces.api.ad.AppCard){it.name()=="market-watchlist"}.size()')).get(5,TimeUnit.SECONDS)>0}
             WorkspaceStore.JSON.writeValue(new File('target/market-report-validation.json'),[summary:summary,publication:published])
+            SuiteWorkflowChecks.run('market',config.workflow)
             WorkspaceStore.JSON.writeValue(new File('target/market-validation.json'),[metrics:metrics,prediction:ops.lastResult])
         }finally{report.close();ml.close();data.close();ops.close();Files.walk(root).withCloseable{it.sorted(Comparator.reverseOrder()).forEach{Files.deleteIfExists(it)}}}
     }

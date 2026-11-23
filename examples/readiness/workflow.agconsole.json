@@ -1,0 +1,160 @@
+{
+  "formatVersion" : 1,
+  "id" : "40b39e02-022e-4bfb-9cb8-62aef1ead6cd",
+  "title" : "Readiness · workflow",
+  "session" : {
+    "configRef" : "workflow.yaml",
+    "defaultGroup" : "readiness"
+  },
+  "blocks" : [ {
+    "id" : "8bf582bb-90b0-48a2-a9a6-b7bb88a542ea",
+    "kind" : "markdown",
+    "title" : "Visual workflow",
+    "enabled" : true,
+    "source" : "# Readiness · workflow\nRun Operations, Data and ML first; Report remains the HTML capstone. This fifth peer publishes a packaged validation AssetCard over the Data notebook’s real dataset, selects the lowest-slack shipment, and calls the ML notebook’s predict tool using selected row fields. The final result carries the selected key, a numeric class and prediction JSON. Missing dependencies return waiting without submitting work. Open New → Workflow designer to inspect/edit this saved graph. Synthetic data only; no dispatch or trading orders are executed."
+  }, {
+    "id" : "1a4c2418-43f1-4603-a9b8-cc026a170156",
+    "kind" : "code",
+    "title" : "Workflow protocol",
+    "enabled" : true,
+    "source" : "package designer.daaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nrecord Input(String runId, String key, double value, String rowsJson) {}\nrecord N_dataset(String runId, String key, double value, String rowsJson) {}\nrecord N_validate(String runId, String key, double value, String rowsJson) {}\nrecord N_select(String runId, String key, double value, String rowsJson) {}\nrecord N_predict(String runId, String key, double value, String rowsJson) {}\n",
+    "role" : "setup"
+  }, {
+    "id" : "299bbb87-fa94-4b2d-9c9b-86ef3db9b8e3",
+    "kind" : "code",
+    "title" : "Publish provider · validate",
+    "enabled" : true,
+    "source" : "console.publishCatalog([\n  'name': 'readiness-card-workflow-validate',\n  'group': 'readiness',\n  'type': 'validate',\n  'rules': [\n    'utilization': [\n      'required': true,\n      'type': 'number'\n    ],\n    'distance_km': [\n      'required': true,\n      'type': 'number'\n    ],\n    'slack_hours': [\n      'required': true,\n      'type': 'number'\n    ]\n  ],\n  'sourceAsset': 'logistics-readiness'\n])",
+    "role" : "publish",
+    "language" : "groovy",
+    "publication" : {
+      "kind" : "asset"
+    }
+  }, {
+    "id" : "dd1b89ec-50ca-4f43-8384-1b19d6863b53",
+    "kind" : "code",
+    "title" : "Publish workflow AgentCard",
+    "enabled" : true,
+    "source" : "import designer.daaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.*\nimport ai.badmonkey.agentspaces.groovy.workflow.Workflows\ndouble visualFinite(double n) { if (!Double.isFinite(n)) throw new IllegalArgumentException(\"Non-finite workflow value\"); n }\nvisualDefinition = Workflows.workflow('readiness-card-workflow') {\n    defaults(space: 'data', key: 'runId', lease: '2m', resultLease: '10m')\n    asset('dataset', [\n  'logicalName': 'logistics-readiness',\n  'protocol': 'aspace:cap/data-query'\n])\n    asset('validate', [\n  'logicalName': 'readiness-card-workflow-validate',\n  'protocol': 'aspace:cap/data-query'\n])\n    asset('predict', [\n  'logicalName': 'readiness-predict',\n  'protocol': 'aspace:cap/asset-invoke',\n  'operation': 'predict'\n])\n    take('stage_dataset', Input, returns: N_dataset) { row, ctx ->\n        def result = ctx.query('dataset', [:], timeout: '5s')\n        new N_dataset(row.runId(), row.key(), visualFinite((double) result.size()), groovy.json.JsonOutput.toJson(result))\n    }\n    take('stage_validate', N_dataset, returns: N_validate) { row, ctx ->\n        def result = ctx.query('validate', ['view': 'valid'], timeout: '5s')\n        new N_validate(row.runId(), row.key(), visualFinite((double) result.size()), groovy.json.JsonOutput.toJson(result))\n    }\n    take('stage_select', N_validate, returns: N_select) { row, ctx ->\n        def picked = ai.badmonkey.agentspaces.groovy.console.WorkflowRows.select(row.rowsJson(), 'slack_hours', false, 'shipment_id', 'slack_hours')\n        new N_select(row.runId(), picked.key, (double) picked.value, picked.json)\n    }\n    take('stage_predict', N_select, returns: N_predict) { row, ctx ->\n        def result = ctx.invoke('predict', 'predict', ['utilization': ai.badmonkey.agentspaces.groovy.console.WorkflowRows.field(row.rowsJson(), 'utilization'), 'distanceKm': ai.badmonkey.agentspaces.groovy.console.WorkflowRows.field(row.rowsJson(), 'distance_km'), 'slackHours': ai.badmonkey.agentspaces.groovy.console.WorkflowRows.field(row.rowsJson(), 'slack_hours')], timeout: '5s')\n        new N_predict(row.runId(), row.key(), visualFinite(Double.parseDouble(result['late'])), groovy.json.JsonOutput.toJson(result))\n    }\n}\nvisualPublication = console.publishWorkflow([group: 'readiness'], visualDefinition)\nvisualPublication\n",
+    "role" : "publish",
+    "language" : "groovy",
+    "publication" : {
+      "kind" : "agent"
+    }
+  }, {
+    "id" : "bcf5d575-aea9-457e-83df-a80d0330e16d",
+    "kind" : "code",
+    "title" : "Submit sample input",
+    "enabled" : true,
+    "source" : "import designer.daaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.*\ndef publication = console.publications().find { it.revision == visualPublication.revision }\ndef missing = publication.workflow.dependencies.findAll { alias, dependency -> dependency.state != \"ready\" }\nif (missing) return [status:\"waiting-for-dependencies\", dependencies:missing, next:\"Start providers or join their group, wait for discovery, then rerun this cell. No input was submitted.\"]\ndef id = UUID.randomUUID().toString()\ndef submission = console.submitWorkflow(visualPublication.revision, new Input(id, id, 7d, \"[]\"))\nsubmission.await(N_predict, timeout: '10s')\n",
+    "role" : "action",
+    "language" : "groovy"
+  } ],
+  "layout" : {
+    "mode" : "stack",
+    "explorerVisible" : true,
+    "workbenchVisible" : true,
+    "workflowDesigner" : {
+      "formatVersion" : 1,
+      "id" : "readiness-card-workflow",
+      "title" : "Readiness · workflow",
+      "language" : "groovy",
+      "group" : "readiness",
+      "space" : "data",
+      "namespace" : "designer.daaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "nodes" : [ {
+        "id" : "input",
+        "kind" : "input",
+        "x" : 30,
+        "y" : 80,
+        "config" : { }
+      }, {
+        "id" : "dataset",
+        "kind" : "query",
+        "x" : 240,
+        "y" : 80,
+        "config" : {
+          "logicalName" : "logistics-readiness",
+          "parameters" : { }
+        }
+      }, {
+        "id" : "validate",
+        "kind" : "query",
+        "x" : 450,
+        "y" : 80,
+        "config" : {
+          "logicalName" : "readiness-card-workflow-validate",
+          "starter" : "validate",
+          "provider" : {
+            "sourceAsset" : "logistics-readiness",
+            "rules" : {
+              "utilization" : {
+                "required" : true,
+                "type" : "number"
+              },
+              "distance_km" : {
+                "required" : true,
+                "type" : "number"
+              },
+              "slack_hours" : {
+                "required" : true,
+                "type" : "number"
+              }
+            }
+          },
+          "parameters" : {
+            "view" : "valid"
+          }
+        }
+      }, {
+        "id" : "select",
+        "kind" : "select",
+        "x" : 660,
+        "y" : 80,
+        "config" : {
+          "sortBy" : "slack_hours",
+          "descending" : false,
+          "keyColumn" : "shipment_id",
+          "valueColumn" : "slack_hours"
+        }
+      }, {
+        "id" : "predict",
+        "kind" : "invoke",
+        "x" : 870,
+        "y" : 80,
+        "config" : {
+          "logicalName" : "readiness-predict",
+          "operation" : "predict",
+          "resultField" : "late",
+          "parameters" : {
+            "utilization" : "$row.utilization",
+            "distanceKm" : "$row.distance_km",
+            "slackHours" : "$row.slack_hours"
+          }
+        }
+      }, {
+        "id" : "output",
+        "kind" : "output",
+        "x" : 1080,
+        "y" : 80,
+        "config" : { }
+      } ],
+      "edges" : [ {
+        "from" : "input",
+        "to" : "dataset"
+      }, {
+        "from" : "dataset",
+        "to" : "validate"
+      }, {
+        "from" : "validate",
+        "to" : "select"
+      }, {
+        "from" : "select",
+        "to" : "predict"
+      }, {
+        "from" : "predict",
+        "to" : "output"
+      } ]
+    }
+  }
+}

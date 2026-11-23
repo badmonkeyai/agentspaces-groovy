@@ -149,7 +149,7 @@ class SessionKernel implements AutoCloseable {
                     @Override void flush() { }
                     @Override void close() { }
                 }, true)
-                if(snapshot.language=='clojure'){lastResult=ClojureCells.evaluate(clojureNamespace,source,binding.variables,runOutput)}
+                if(snapshot.language=='clojure'){lastResult=ClojureCells.evaluate(clojureNamespace,source,binding.variables,runOutput,shell.classLoader)}
                 else if (Script.isAssignableFrom(scriptClass)) {
                     Script script = (Script) scriptClass.getDeclaredConstructor().newInstance()
                     script.binding = binding
@@ -291,6 +291,18 @@ class SessionKernel implements AutoCloseable {
         Map publishModel(Closure definition){publishModel(NotebookPublications.definition(definition))}
         Map publishAgent(Closure definition){publishAgent(NotebookPublications.definition(definition))}
         Map publishApp(Closure definition){publishApp(NotebookPublications.definition(definition))}
+        def workflowCurrent(String revision,String stage,String key){
+            def handle=kernel.publications.handles[revision]
+            if(handle?.workflowRun==null||handle.closed)throw new IllegalStateException('Workflow publication is not active')
+            handle.workflowRun.current(stage,key)
+        }
+        def submitWorkflow(String revision,Object entry){
+            def handle=kernel.publications.handles[revision]
+            if(handle?.workflowRun==null||handle.closed)throw new IllegalStateException('Workflow publication is not active')
+            handle.workflowRun.submit(entry)
+        }
+        Map publishWorkflow(Map spec,ai.badmonkey.agentspaces.groovy.workflow.WorkflowDefinition definition){kernel.publications.workflow(spec,definition)}
+        Map publishCatalog(Map spec){kernel.publications.catalog(spec)}
         Map publishAsset(Map spec){kernel.publications.asset(spec)}
         Map publishModel(Map spec){kernel.publications.model(spec)}
         Map publishAgent(Map spec){kernel.publications.agent(spec)}

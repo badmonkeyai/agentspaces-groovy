@@ -3,6 +3,11 @@ package ai.badmonkey.agentspaces.groovy.console
 
 import ai.badmonkey.agentspaces.api.ad.*
 import ai.badmonkey.agentspaces.api.space.*
+import ai.badmonkey.examples.cards.CatalogHost
+import ai.badmonkey.examples.cards.models.TribuoClassifierModel
+import ai.badmonkey.agentspaces.connect.*
+import ai.badmonkey.agentspaces.connect.DataQueryEntries.*
+import ai.badmonkey.agentspaces.connect.AssetInvocations.*
 import ai.badmonkey.agentspaces.identity.AdvertisementSigner
 import ai.badmonkey.agentspaces.groovy.Agents
 import ai.badmonkey.agentspaces.groovy.console.publication.PublicationProtocol.*
@@ -22,6 +27,19 @@ class NotebookPublications {
         Map result=[:]
         input.each { key, value -> result.put(key.toString().replaceFirst('^:', ''), value) }
         return result
+    }
+    static Map strings(Object value,String field){
+        if(value==null)return [:]
+        if(!(value instanceof Map))throw new IllegalArgumentException(field+' must be a map')
+        options(value as Map).collectEntries{k,v->
+            if(v==null||!(v instanceof CharSequence||v instanceof Number||v instanceof Boolean))throw new IllegalArgumentException(field+'.'+k+' must be a scalar value')
+            [(k):v.toString()]
+        }
+    }
+    static Map metadata(Object value,Map managed,String field){
+        Map declared=strings(value,field)
+        managed.each{k,v->if(declared.containsKey(k)&&declared[k]!=String.valueOf(v))throw new IllegalArgumentException(field+'.'+k+' is derived from the running provider')}
+        declared+managed
     }
     static Map definition(Closure code){
         def builder=new Definition()
@@ -43,6 +61,8 @@ class NotebookPublications {
         handles.values().findAll{it.closed}.sort{it.data.started}.take(Math.max(0,handles.size()-200)).each{handles.remove(it.data.revision)}
         if(handles.values().count{!it.closed}>=512)throw new IllegalStateException('Stop an existing publication before adding more')
         Map spec=options(raw)
+        ['id','issuer','issued','ttl','spill'].each{field->if(spec.containsKey(field))throw new IllegalArgumentException(field+' is managed by the notebook runtime')}
+
         if(!spec.name?.toString()?.trim()||!spec.group?.toString()?.trim())throw new IllegalArgumentException('Publication name and group are required')
         def group=kernel.runtime.context(spec.group as String).group()
         String revision=UUID.randomUUID().toString()
@@ -52,7 +72,92 @@ class NotebookPublications {
             state:'preparing',started:Instant.now().toString(),requestTag:'notebook.publication',requestTagValue:revision]
         new Handle(this,spec,descriptor,group)
     }
+    Map workflow(Map raw,ai.badmonkey.agentspaces.groovy.workflow.WorkflowDefinition definition){
+        Handle h=prepare('agent',options(raw)+[name:definition.name,version:definition.version])
+        try{
+            h.workflowDefinition=definition
+            h.data.workflow=definition.validate(h.group)
+            h.factory={h.workflowRun.card()}
+            h.data.state='prepared'
+            kernel.requireScope().manage(h);handles[h.data.revision as String]=h
+            kernel.pendingPublications.add(h)
+            h.snapshot()
+        }catch(Throwable error){h.close();throw error}
+    }
+    Map catalog(Map raw){
+        Map spec=options(raw)
+        if(spec.root instanceof java.nio.file.Path)spec.root=spec.root.toString()
+        spec=PublicationData.copy(spec) as Map
+        String kind=spec.type=='chart-app'?'app':spec.type in ['classifier','regressor','anomaly']?'model':'asset'
+        Handle h=prepare(kind,spec)
+        try{
+            def host=new CatalogHost(spec.group.toString(),h.group.id(),h.group.identity(),h.group.clock(),h.group.space('data'),h.group.discovery(),{String name->h.group.space(name)} as java.util.function.Function)
+            h.catalog=host.prepare(spec.type as String,spec)
+            h.resources.add(h.catalog)
+            [DataQuery,DataResult,AssetInvocation,AssetInvocationResult,TribuoClassifierModel.PredictionRequest,TribuoClassifierModel.PredictionResult,ai.badmonkey.examples.cards.models.CatalogModel.Input,ai.badmonkey.examples.cards.models.CatalogModel.Output].each{kernel.schemas.register(it)}
+            h.data.putAll([catalogType:spec.type,url:h.catalog.snapshot().url])
+            h.activate{h.catalog.primaryCard()}
+            h.snapshot()
+        }catch(Throwable error){h.close();throw error}
+    }
+    Map standardAsset(Map raw){
+        Handle h=prepare('asset',raw)
+        try{
+            Map spec=h.spec
+            if(spec.space!='data')throw new IllegalArgumentException('Standard notebook assets use the shared data space')
+            boolean readable=spec.snapshot instanceof List
+            List rows=readable?PublicationData.copy(spec.snapshot) as List:[]
+            if(rows.size()>200)throw new IllegalArgumentException('Asset snapshot exceeds 200 rows')
+            String json=WorkspaceStore.JSON.writeValueAsString(rows)
+            if(json.getBytes('UTF-8').length>2097152)throw new IllegalArgumentException('Asset snapshot exceeds 2 MiB')
+            List<Map<String,String>> table=rows.collect{row->
+                if(!(row instanceof Map))throw new IllegalArgumentException('Standard query rows must be records or maps')
+                row.collectEntries{k,v->if(v==null)throw new IllegalArgumentException('Standard row values must not be null');[(k.toString()):v.toString()]}
+            }
+            Map operations=spec.operations?:[:]
+            if(!readable&&operations.isEmpty())throw new IllegalArgumentException('Declare snapshot or operations')
+            // Content-versioned wire asset identity prevents stale cache reuse on replacement.
+            String asset=readable?spec.name+'@'+digest(json.getBytes('UTF-8')):spec.name.toString()
+            Map access=[mode:readable?(operations.isEmpty()?'read-only':'read-invoke'):'invoke',protocol:readable?'aspace:cap/data-query':AssetInvocations.CAPABILITY,
+                space:'data',logicalName:spec.name.toString(),version:h.data.version,
+                requestType:readable?DataQuery.name:AssetInvocation.name,responseType:readable?DataResult.name:AssetInvocationResult.name]
+            if(!operations.isEmpty())access.putAll([invoke:AssetInvocations.CAPABILITY,'invoke-ops':operations.keySet().join(',')])
+            if(spec.inputSchema)access['input-schema']=spec.inputSchema.toString()
+            if(spec.entrySpace)access.putAll([entrySpace:spec.entrySpace.toString(),entryType:spec.entryType.name])
+            access=metadata(spec.access,access,'access')
+            if(readable&&operations.isEmpty()&&access.parameters)throw new IllegalArgumentException('Snapshot queries accept no named parameters')
+            Duration freshness=Duration.parse((spec.freshness?:'PT30S').toString())
+            if(freshness.zero||freshness.negative)throw new IllegalArgumentException('Standard query freshness must be positive')
+            Closure factory={new AssetCard(h.cardId(),h.group.identity().peerId(),h.group.id(),h.group.clock().instant(),h.ttl(),asset,
+                (spec.uri?:h.cardId()).toString(),(spec.description?:spec.name).toString(),(spec.shape?:'table:snapshot:'+((table?table[0].keySet():[]).join(','))).toString(),
+                freshness.toString(),strings(spec.costHints,'costHints')+[rows:rows.size().toString()],access)}
+            AssetProvider adapter=[
+                describeAssets:{group,issuer,now->[factory.call()]},
+                query:{String requested,Map params->
+                    if(requested!=asset||!readable)return AssetProvider.QueryResult.failed('Unknown query asset')
+                    if(!params.isEmpty())return AssetProvider.QueryResult.failed('This snapshot accepts no parameters')
+                    AssetProvider.QueryResult.of(table)
+                },
+                invoke:{String requested,String operation,Map params,String invocationId,def requester->
+                    if(requested!=asset||!operations.containsKey(operation))return AssetProvider.InvokeResult.failed('unknown-operation','notebook','Unknown operation')
+                    try{
+                        Map result=PublicationData.copy(invoke(operations[operation],params,invocationId)) as Map
+                        AssetProvider.InvokeResult.of(result.collectEntries{k,v->[(k.toString()):String.valueOf(v)]})
+                    }catch(IllegalArgumentException e){AssetProvider.InvokeResult.failed('bad-params','notebook',e.message)}
+                }
+            ] as AssetProvider
+            [DataQuery,DataResult,AssetInvocation,AssetInvocationResult].each{kernel.schemas.register(it)}
+            h.connector=new ConnectorRuntime(h.group.space('data'),h.group.discovery(),h.group.identity(),
+                'notebook-'+h.data.revision,adapter,h.group.id(),h.group.clock(),Duration.ofSeconds(30))
+            h.resources.add(h.connector)
+            h.data.putAll([protocol:access.protocol,asset:asset,rows:rows.size(),snapshotHash:digest(json.getBytes('UTF-8'))])
+            h.activate(factory)
+            h.snapshot()
+        }catch(Throwable error){h.close();throw error}
+    }
     Map asset(Map raw){
+        if(options(raw).protocol in ['data-query','asset-invoke'])return standardAsset(raw)
+
         Handle h=prepare('asset',raw)
         try{
             Map s=h.spec
@@ -66,10 +171,10 @@ class NotebookPublications {
             Class request=s.requestType?:DatasetQuery,response=s.responseType?:DatasetReply
             if((request!=DatasetQuery||response!=DatasetReply)&&s.reply==null)throw new IllegalArgumentException('Custom asset wire types require a reply handler')
             h.bind(request,response,{req->s.reply!=null?invoke(s.reply,req,json):new DatasetReply(req.requestId(),s.name as String,h.data.revision as String,json)})
-            Map access=h.route()+[mode:'read-only',version:h.data.version,snapshotHash:h.data.snapshotHash,rows:h.data.rows.toString()]
+            Map access=metadata(s.access,h.route()+[mode:'read-only',version:h.data.version,snapshotHash:h.data.snapshotHash,rows:h.data.rows.toString()],'access')
             if(s.entrySpace)access.putAll([entrySpace:s.entrySpace.toString(),entryType:(s.entryType instanceof Class)?s.entryType.name:s.entryType?.toString()?:shape])
             h.activate{new AssetCard(h.cardId(),h.group.identity().peerId(),h.group.id(),h.group.clock().instant(),h.ttl(),s.name as String,
-                (s.uri?:h.cardId()) as String,(s.description?:s.name) as String,shape,(s.freshness?:'snapshot') as String,[rows:h.data.rows.toString()],access)}
+                (s.uri?:h.cardId()) as String,(s.description?:s.name) as String,shape,(s.freshness?:'snapshot') as String,strings(s.costHints,'costHints')+[rows:h.data.rows.toString()],access)}
             h.snapshot()
         }catch(Throwable e){h.close();throw e}
     }
@@ -80,11 +185,25 @@ class NotebookPublications {
             if(!(s.requestType instanceof Class)||!(s.responseType instanceof Class)||s.predict==null)throw new IllegalArgumentException('Model requires requestType, responseType and predict')
             h.bind(s.requestType as Class,s.responseType as Class,{req->invoke(s.predict,req)})
             h.data.metrics=options((s.metrics?:[:]) as Map)
-            Map limits=h.route()+[features:(s.features?:'').toString()]
+            Map managedLimits=h.route()
+            if(s.toolName)managedLimits.toolAsset=s.toolName.toString()
+            Map limits=metadata(s.limits,managedLimits,'limits')
+            if(s.features!=null)limits.features=s.features.toString()
+            Map provenance=strings(s.provenance,'provenance')
+            if(provenance.admittedBy)throw new IllegalArgumentException('provenance.admittedBy requires registry admission; the notebook cannot assert it')
+            provenance=metadata(provenance,[notebookHash:(h.data.notebook.sourceHash?:h.data.sourceHash?:'').toString()],'provenance')
+            provenance.upstream=(s.upstream?:provenance.upstream?:'notebook').toString()
+            if(s.servers!=null && s.servers.collect{it.toString()} != [h.group.identity().peerId().value()])throw new IllegalArgumentException('servers must identify this notebook serving peer')
+            Map evaluations=strings(s.evals,'evals')+strings(s.metrics,'metrics')
             h.activate{new ModelCard(h.cardId(),h.group.identity().peerId(),h.group.id(),h.group.clock().instant(),h.ttl(),s.name as String,h.data.version as String,
                 (s.tasks?:['classify']) as List,(s.modality?:'tabular') as String,limits,(s.licence?:'') as String,
-                [upstream:(s.upstream?:'notebook').toString(),notebookHash:(h.data.notebook.sourceHash?:h.data.sourceHash?:'').toString()],
-                h.data.metrics.collectEntries{k,v->[(k):String.valueOf(v)]},[:],(s.residency?:[:]) as Map,(s.engine?:'notebook') as String,[h.group.identity().peerId()])}
+                provenance,evaluations,strings(s.costHints,'costHints'),strings(s.residency,'residency'),(s.engine?:'notebook') as String,[h.group.identity().peerId()])}
+            if(s.toolName){
+                if(s.toolRequest==null)throw new IllegalArgumentException('toolName requires toolRequest')
+                standardAsset([name:s.toolName,group:s.group,version:s.version,space:'data',protocol:'asset-invoke',
+                    description:'Prediction tool for '+s.name,inputSchema:s.inputSchema,
+                    operations:[predict:{Map params,String id->invoke(s.predict,invoke(s.toolRequest,params,id))}]])
+            }
             h.snapshot()
         }catch(Throwable e){h.close();throw e}
     }
@@ -94,6 +213,9 @@ class NotebookPublications {
         try{
             def binding=h.spec.binding
             if(binding==null||!binding.isRunning())throw new IllegalArgumentException('Supply a running bound agent as binding')
+            if(binding.card().group()!=h.group.id()||binding.card().issuer()!=h.group.identity().peerId())throw new IllegalArgumentException('Adopt a binding owned by this notebook peer and group')
+            def overrides=AgentCard.recordComponents*.name.findAll{h.spec.containsKey(it)&&!(it in ['group'])}
+            if(overrides)throw new IllegalArgumentException('Configure AgentCard attributes on the binding before publication: '+overrides.join(', '))
             h.resources.add(binding);h.provider=binding;h.data.card=SnapshotValues.freeze(binding.card());h.data.state='prepared'
             kernel.requireScope().manage(h);handles[h.data.revision as String]=h
             h.factory={binding.card()};kernel.pendingPublications.add(h)
@@ -103,6 +225,14 @@ class NotebookPublications {
     Map app(Map raw){
         Handle h=prepare('app',raw)
         try{
+            Map spec=h.spec
+            if(spec.kind!=null&&spec.kind!='assembled'||spec.shape!=null&&spec.shape!='static')throw new IllegalArgumentException('publishApp serves assembled/static HTML; other app connections need their own provider')
+            ['reads','actions','views'].each{field->if(spec[field])throw new IllegalArgumentException('Static HTML does not declare live '+field)}
+            if(spec.ui!=null||spec.idpClient)throw new IllegalArgumentException('Static HTML does not provide an A2UI feed or identity-provider sign-on')
+            if(spec.formats!=null&&spec.formats!=['text/html'])throw new IllegalArgumentException('Static HTML serves text/html')
+            if(spec.origin!=null&&!(spec.origin instanceof AppCard.Origin)&&!(spec.origin instanceof Map))throw new IllegalArgumentException('origin must be an AppCard.Origin or map')
+            AppCard.Origin origin=spec.origin instanceof AppCard.Origin?spec.origin:spec.origin instanceof Map?
+                new AppCard.Origin(spec.origin.system as String,spec.origin.ref as String,(spec.origin.version?:'') as String,spec.origin.attrs==null?null:strings(spec.origin.attrs,'origin.attrs')):null
             String html=h.spec.html
             if(html==null)throw new IllegalArgumentException('App publication requires an HTML presentation')
             byte[] bytes=html.getBytes('UTF-8')
@@ -120,7 +250,8 @@ class NotebookPublications {
             h.data.url=new URI('http',null,advertised,server.address.port,'/',null,null).toString()
             h.data.artifactHash=digest(bytes)
             h.activate{new AppCard(h.cardId(),h.group.identity().peerId(),h.group.id(),h.group.clock().instant(),h.ttl(),h.spec.name as String,
-                'assembled','static',h.group.identity().peerId().value(),[],[],'',h.data.url as String,'',h.data.version as String,[],null,null,null,['text/html'],null)}
+                'assembled','static',(spec.owner?:h.group.identity().peerId().value()).toString(),[],[],'',h.data.url as String,(spec.pkg?:'').toString(),h.data.version as String,[],null,
+                new AppCard.Host(h.data.url as String,server.address.port,h.group.identity().peerId().value(),'/','none',h.group.identity().peerId().value(),Instant.parse(h.data.started as String),'serving'),origin,['text/html'],null)}
             h.snapshot()
         }catch(Throwable e){h.close();throw e}
     }
@@ -138,7 +269,14 @@ class NotebookPublications {
         def lane=group.space(route.space as String)
         Map tags=route.requestTag ? [(route.requestTag as String):route.requestTagValue as String]:[:]
         lane.write(request,Lease.of(Duration.ofSeconds(30)),tags)
-        lane.read(Template.of(response).where('requestId',Matchers.eq(request.requestId())),timeout)
+        def template=Template.of(response).where('requestId',Matchers.eq(request.requestId()))
+        long deadline=System.nanoTime()+timeout.toNanos()
+        while(System.nanoTime()<deadline){
+            def issued=lane.readAllIssued(template,200).find{it.issuer().peer()==card.issuer()}
+            if(issued)return Optional.of(issued.entry())
+            Thread.sleep(20)
+        }
+        Optional.empty()
     }
     static class Handle implements AutoCloseable {
         final NotebookPublications registry
@@ -148,6 +286,11 @@ class NotebookPublications {
         volatile boolean closed
         def provider
         ScheduledExecutorService scheduler
+        ai.badmonkey.agentspaces.groovy.workflow.WorkflowDefinition workflowDefinition
+        ai.badmonkey.agentspaces.groovy.workflow.WorkflowRun workflowRun
+        CatalogHost.HostedCard catalog
+        ConnectorRuntime connector
+        boolean connectorStarted=false
         Closure factory
         Handle(NotebookPublications registry,Map spec,Map data,def group){this.registry=registry;this.spec=spec;this.data=data;this.group=group}
         Duration ttl(){Duration.ofSeconds(60)}
@@ -176,19 +319,45 @@ class NotebookPublications {
             Closure publish={synchronized(registry.activation){synchronized(this){
                 if(registry.activeRevisions[key]!=data.revision)return
                 if(closed||provider!=null&&!provider.isRunning())throw new IllegalStateException('Publication provider stopped')
+                if(workflowDefinition!=null&&workflowRun==null){
+                    workflowRun=workflowDefinition.start(group,'workflow-'+data.name+'-v'+data.version)
+                    provider=workflowRun;resources.add(workflowRun)
+                }
                 Advertisement card=factory.call()
-                group.discovery().publish(new AdvertisementSigner().sign(card,group.identity()))
-                synchronized(data){data.card=SnapshotValues.freeze(card);data.state='active';data.lastRenewed=Instant.now().toString();data.remove('error')}
+                if(catalog!=null){catalog.start();def status=catalog.snapshot();if(status.state=='degraded')throw new IllegalStateException(status.error as String)}else if(connector!=null){
+                    if(!connectorStarted){connector.start();connectorStarted=true}else connector.refreshCards()
+                }else group.discovery().publish(new AdvertisementSigner().sign(card,group.identity()))
+                synchronized(data){data.card=SnapshotValues.freeze(catalog!=null?catalog.primaryCard():card);data.state='active';data.lastRenewed=Instant.now().toString();data.remove('error')}
             }}}
             synchronized(registry.activation){
                 String previous=registry.activeRevisions[key]
+                Handle prior=previous==null?null:registry.handles[previous]
+                String priorBinding=null
+                if(workflowDefinition!=null&&prior?.workflowRun!=null&&!prior.closed){
+                    priorBinding=prior.workflowRun.card().agent().localName()
+                    prior.workflowRun.close() // The binder forbids two definitions under one agent identity.
+                }
                 registry.activeRevisions[key]=data.revision
-                try{publish.call()}catch(Throwable error){if(previous!=null)registry.activeRevisions[key]=previous;else registry.activeRevisions.remove(key);throw error}
+                try{
+                    publish.call()
+                    if(priorBinding!=null)prior.close()
+                }catch(Throwable error){
+                    workflowRun?.close()
+                    if(previous!=null)registry.activeRevisions[key]=previous;else registry.activeRevisions.remove(key)
+                    if(priorBinding!=null){
+                        try{
+                            prior.workflowRun=prior.workflowDefinition.start(prior.group,priorBinding)
+                            prior.provider=prior.workflowRun;prior.resources.add(prior.workflowRun)
+                            prior.data.card=SnapshotValues.freeze(prior.workflowRun.card());prior.data.state='active'
+                        }catch(Throwable rollback){error.addSuppressed(rollback);prior.data.state='degraded';prior.data.error='Workflow rollback failed: '+rollback.message;ConsoleLog.error('Workflow rollback failed',rollback)}
+                    }
+                    throw error
+                }
             }
             scheduler=Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory())
             scheduler.scheduleWithFixedDelay({try{publish.call()}catch(Throwable e){synchronized(data){data.state='degraded';data.error=e.message};ConsoleLog.error('Publication renewal failed: '+data.name,e)}} as Runnable,20,20,TimeUnit.SECONDS)
         }
-        Map snapshot(){synchronized(data){WorkspaceStore.JSON.readValue(WorkspaceStore.JSON.writeValueAsBytes(data),Map)}}
+        Map snapshot(){synchronized(data){if(workflowRun!=null)data.workflow=workflowRun.snapshot();WorkspaceStore.JSON.readValue(WorkspaceStore.JSON.writeValueAsBytes(data),Map)}}
         @Override synchronized void close(){
             if(closed)return
             closed=true;scheduler?.shutdownNow()

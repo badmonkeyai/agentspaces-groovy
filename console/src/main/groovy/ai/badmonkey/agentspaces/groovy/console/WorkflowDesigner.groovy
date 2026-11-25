@@ -133,19 +133,22 @@ class WorkflowDesigner extends JPanel {
         ['input','map','filter','reduce','select','output'].each{kind->model.addElement([title:'Stage · '+kind,kind:kind,config:kind=='map' ? [factor:2]:kind=='filter' ? [minimum:0]:kind=='select' ? [sortBy:'value',descending:false,keyColumn:'id',valueColumn:'value']:[:]])}
         def groups=this.owner?.active()?.cardBrowser?.snapshot?.groups?:[]
         groups.each{g->(g.cards?:[]).each{row->
-            Map card=row.card?:[:],access=card.access?:[:]
-            String protocol=access.protocol,op=(access['invoke-ops']?:'').split(',')[0]
-            if(row.kind=='asset'&&(protocol=='aspace:cap/data-query'||protocol=='aspace:cap/asset-invoke'||access.invoke=='aspace:cap/asset-invoke')){
-                String kind=protocol=='aspace:cap/data-query'?'query':'invoke'
-                Map config=[logicalName:access.logicalName?:card.asset,parameters:[:]]
+            if(!(row.card instanceof Map))return
+            Map card=row.card,access=card.access?:[:]
+            List<Map> bindings=[]
+            if(ai.badmonkey.agentspaces.cards.AssetCalls.readable(access))bindings.add([kind:'query'])
+            if(ai.badmonkey.agentspaces.cards.AssetCalls.invocable(access))ai.badmonkey.agentspaces.cards.AssetCalls.operations(access).each{bindings.add([kind:'invoke',operation:it])}
+            bindings.each{binding->
+                String kind=binding.kind
+                Map config=[logicalName:access.logicalName?:card.asset,parameters:[:],space:access.space?:'data']
                 if(row.issuer)config.issuer=row.issuer
                 if(kind=='invoke'){
-                    config.operation=op?:'predict';config.resultField=''
+                    config.operation=binding.operation;config.resultField=''
                     try{Map schema=WorkspaceStore.JSON.readValue((access['input-schema']?:'{}').toString(),Map)
                         if(schema.properties instanceof Map)config.parameters=schema.properties.keySet().take(32).collectEntries{[(it):'<'+it+'>']}
-                    }catch(Exception ignored){} // Malformed advertised hints do not become executable source.
-                }
-                model.addElement([title:'Live · '+row.title+' · '+kind,kind:kind,group:row.group?:g.name,config:config])
+                    }catch(Exception ignored){} // Advertised schema hints never become executable source.
+                }else config.parameters=(access.required?:'').split(',').findAll{it.trim()}.collectEntries{[(it.trim()):'<'+it.trim()+'>']}
+                model.addElement([title:'Live · '+row.title+' · '+kind+(binding.operation?' / '+binding.operation:''),kind:kind,group:row.group?:g.name,config:config])
             }
         }}
         CatalogRecipes.ENTRIES.findAll{it.id.startsWith('catalog-groovy-')&&!it.id.endsWith('chart-app')}.each{entry->

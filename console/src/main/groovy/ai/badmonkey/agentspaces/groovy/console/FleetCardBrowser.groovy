@@ -12,6 +12,7 @@ class FleetCardBrowser extends JPanel {
     final JLabel count=new JLabel('Advertised cards · offline')
     final Closure selected
     Closure addToCell={}
+    Closure openApp={}
     Map snapshot=[:]
     Object fingerprint=null
     boolean updating=false
@@ -26,7 +27,7 @@ class FleetCardBrowser extends JPanel {
         tree.cellRenderer=new DefaultTreeCellRenderer(){@Override Component getTreeCellRendererComponent(JTree source,Object value,boolean chosen,boolean expanded,boolean leaf,int row,boolean focus){
             def label=super.getTreeCellRendererComponent(source,value,chosen,expanded,leaf,row,focus);label.putClientProperty('html.disable',true)
             def item=(value as DefaultMutableTreeNode).userObject
-            if(item instanceof Card){label.toolTipText=item.row.kind+' · '+item.row.issuer+' · '+item.row.spaces.join(', ')};label
+            if(item instanceof Card){label.toolTipText=item.row.kind+' · '+item.row.issuer+' · '+item.row.spaces.join(', ')+' · expires '+(item.row.expiresAt?:'unknown')};label
         }}
         tree.addMouseListener(new java.awt.event.MouseAdapter(){
             void mousePressed(java.awt.event.MouseEvent e){popup(e)}
@@ -42,9 +43,29 @@ class FleetCardBrowser extends JPanel {
         if(!(path?.lastPathComponent?.userObject instanceof Card))return
         tree.selectionPath=path
         Map row=path.lastPathComponent.userObject.row
+        Map advertised=row.card instanceof Map?row.card:[:]
         def menu=new JPopupMenu()
         def add=new JMenuItem('Add to cell')
         add.addActionListener{addToCell.call(row)};menu.add(add)
+        if(row.kind=='asset'){
+            def operations=new JMenu('Add operation to cell')
+            ai.badmonkey.agentspaces.cards.AssetCalls.operations(advertised.access?:[:]).each{op->def item=new JMenuItem(op);item.addActionListener{addToCell.call(row+[selectedOperation:op])};operations.add(item)}
+            operations.enabled=operations.itemCount>0;menu.add(operations)
+        }
+        if(row.kind=='agent'){
+            def actions=new JMenu('Add action to cell')
+            (advertised.actions?:[]).findAll{it.kind in ['take','notify','ordered-take','embabel-action']}.each{action->
+                def item=new JMenuItem(action.name.toString());item.addActionListener{addToCell.call(row+[selectedAction:action.name])};actions.add(item)
+            }
+            actions.enabled=actions.itemCount>0;menu.add(actions)
+            def threads=new JMenu('Add chat thread to cell')
+            (advertised.threads?:[]).each{thread->def item=new JMenuItem(thread.space+' / '+(thread.key?:'all'));item.addActionListener{addToCell.call(row+[selectedThread:thread])};threads.add(item)}
+            threads.enabled=threads.itemCount>0;menu.add(threads)
+        }
+        if(row.kind=='app'){
+            def open=new JMenuItem('Open app');open.enabled=advertised.host?.status!='stopped'&&(advertised.host?.url?:advertised.url)
+            open.addActionListener{openApp.call(row)};menu.add(open)
+        }
         menu.show(tree,event.x,event.y)
     }
     void update(Map next){

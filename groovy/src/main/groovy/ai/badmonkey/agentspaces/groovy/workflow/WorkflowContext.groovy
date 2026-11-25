@@ -18,11 +18,10 @@ class WorkflowContext {
         def cards=group.discovery().find(AssetCard,{AssetCard card->
             card.group()==group.id() && (card.access().logicalName==spec.logicalName || card.asset()==spec.logicalName) &&
                 (!spec.issuer || card.issuer().value()==spec.issuer) &&
-                (spec.protocol=='aspace:cap/asset-invoke' ? card.access().invoke==spec.protocol || card.access().protocol==spec.protocol : card.access().protocol==spec.protocol)
+                (spec.protocol=='aspace:cap/asset-invoke' ? ai.badmonkey.agentspaces.cards.AssetCalls.invocable(card.access()) : ai.badmonkey.agentspaces.cards.AssetCalls.readable(card))
         } as java.util.function.Predicate).findAll{card->!spec.operation || (card.access()['invoke-ops']?:'').split(',').contains(spec.operation)}
         if(cards.size()!=1)throw new IllegalStateException('Dependency '+alias+' needs one compatible live provider; found '+cards.size()+'. Wait for discovery or pin issuer.')
         def card=cards.first()
-        if(!card.access().space)throw new IllegalStateException('Dependency '+alias+' does not declare a space')
         card
     }
     Map status(){dependencies.collectEntries{k,v->try{def c=resolve(k.toString());[(k):[state:'ready',asset:c.asset(),issuer:c.issuer().value()]]}catch(IllegalStateException error){[(k):[state:'waiting',reason:error.message]]}}}
@@ -33,18 +32,21 @@ class WorkflowContext {
         if(value.isNegative()||value.isZero()||value>Duration.ofMinutes(5))throw new IllegalArgumentException('Timeout must be positive and at most five minutes')
         value
     }
+    List<Map<String,String>> query(String alias,Map parameters){query([:],alias,parameters)}
     List<Map<String,String>> query(Map options=[:],String alias,Map parameters=[:]){
         if(dependencies[alias]?.protocol!='aspace:cap/data-query')throw new IllegalArgumentException('Dependency does not declare DataQuery: '+alias)
         def card=resolve(alias)
-        def result=new DataQueryClient(group.space(card.access().space),'workflow-client',Set.of(card.issuer())).fetch(card.asset(),strings(parameters),timeout(options))
+        def result=new DataQueryClient(group.space(ai.badmonkey.agentspaces.cards.AssetCalls.space(card.access(),dependencies[alias].space?.toString())),'workflow-client',Set.of(card.issuer())).fetch(card.asset(),strings(parameters),timeout(options))
         if(result.empty)throw new IllegalStateException('DataQuery timed out: '+alias)
         if(result.get().result().error())throw new IllegalStateException('DataQuery failed: '+result.get().result().error())
         result.get().result().rows()
     }
+    Map<String,String> invoke(String alias,String operation,Map parameters){invoke([:],alias,operation,parameters)}
     Map<String,String> invoke(Map options=[:],String alias,String operation,Map parameters=[:]){
         if(dependencies[alias]?.protocol!='aspace:cap/asset-invoke'||dependencies[alias]?.operation!=operation)throw new IllegalArgumentException('Operation was not declared for '+alias)
-        def card=resolve(alias);Duration limit=timeout(options)
-        def result=AssetInvocations.invoke(group.space(card.access().space),card,operation,strings(parameters),limit).get(limit.toMillis()+100,TimeUnit.MILLISECONDS)
+        if(options.keySet()-['timeout','approval'])throw new IllegalArgumentException('Unknown invocation options')
+        def card=resolve(alias);Duration limit=timeout(options.findAll{k,v->k=='timeout'})
+        def result=AssetInvocations.invoke(group.space(ai.badmonkey.agentspaces.cards.AssetCalls.space(card.access(),dependencies[alias].space?.toString())),card,operation,ai.badmonkey.agentspaces.cards.AssetCalls.encode(card,parameters,options.approval?.toString()),limit).get(limit.toMillis()+100,TimeUnit.MILLISECONDS)
         if(!result.ok())throw new IllegalStateException('AssetInvocation failed: '+result)
         result.result()
     }

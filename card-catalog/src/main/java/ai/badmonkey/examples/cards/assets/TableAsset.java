@@ -44,6 +44,9 @@ public abstract class TableAsset implements AssetProvider {
                 "data",
                 "logicalName",
                 name));
+    access.put("query", "aspace:cap/data-query");
+    access.put("parameters", "");
+    access.put("required", "");
     access.putAll(access());
     return List.of(
         new AssetCard(
@@ -70,10 +73,14 @@ public abstract class TableAsset implements AssetProvider {
   protected abstract List<Map<String, String>> execute(Map<String, String> parameters)
       throws Exception;
 
-  public final QueryResult query(String asset, Map<String, String> parameters) {
+  public QueryResult query(String asset, Map<String, String> parameters) {
     if (!wireName.equals(asset)) return QueryResult.failed("Unknown asset");
     try {
-      return QueryResult.of(Rows.copy(execute(parameters)));
+      return QueryResult.of(
+          Rows.copy(
+              execute(
+                  ai.badmonkey.agentspaces.cards.AssetCalls.decode(access(), parameters)
+                      .strings())));
     } catch (Exception e) {
       return QueryResult.failed(
           e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());

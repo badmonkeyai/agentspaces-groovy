@@ -171,6 +171,7 @@ class WorkspaceWindow {
         workflowPalette=new WorkflowPalette({String id->insertWorkflow(id)})
         cardBrowser=new FleetCardBrowser({Map row,boolean reveal->showCard(row,reveal)})
         cardBrowser.addToCell={Map row->insertCard(row)}
+        cardBrowser.openApp={Map row->openApplication(row)}
         fleetViews=new JTabbedPane();fleetViews.addTab('Cards',cardBrowser);fleetViews.addTab('Topology',left)
         explorer.removeAll();explorer.add(fleetViews,BorderLayout.CENTER)
         explorerPanel=explorer
@@ -283,18 +284,10 @@ class WorkspaceWindow {
         contentPanel.add(button('Refresh manifests / holders / quota') { background { requireObservations(); def result=pretty(observations.content());later { content.text=result } } },BorderLayout.SOUTH)
         sharedFilesPanel=new SharedFilesPanel(this,contentPanel)
         cardDetails.editable=false;cardDetails.font=new Font(Font.MONOSPACED,Font.PLAIN,12)
-        cardDetailsPanel=new JPanel(new BorderLayout(4,4));cardProperties=new CardDetailsView(cardDetails);cardDetailsPanel.add(cardProperties,BorderLayout.CENTER)
+        cardDetailsPanel=new JPanel(new BorderLayout(4,4));cardProperties=new CardDetailsView(cardDetails);cardProperties.resolve={loadCardDetails()};cardDetailsPanel.add(cardProperties,BorderLayout.CENTER)
         def cardActions=new JPanel(new java.awt.GridLayout(1,2,4,0))
         cardActions.add(button('Browse bound space'){browseCard()})
-        cardActions.add(button('Open application'){
-            try{
-                String address=selectedCard?.kind=='app'?selectedCard?.card?.url:null
-                if(!address){footer.text='Select an AppCard with a URL first.';return}
-                URI uri=URI.create(address)
-                if(!(uri.scheme in ['http','https']))throw new IllegalArgumentException('Application URL must use HTTP or HTTPS')
-                Desktop.desktop.browse(uri)
-            }catch(Exception error){footer.text='Cannot open application: '+error.message}
-        })
+        cardActions.add(button('Open application'){openApplication(selectedCard)})
         cardDetailsPanel.add(cardActions,BorderLayout.SOUTH)
         tabs.addTab('Card details',cardDetailsPanel)
         tabs
@@ -1121,10 +1114,29 @@ class WorkspaceWindow {
             if(!scheduled)v.busy=false
         }
     }
+    static URI appUri(Map row){
+        if(row?.kind!='app'||!(row.card instanceof Map))throw new IllegalArgumentException('Select an AppCard first')
+        if(row.card.host?.status=='stopped')throw new IllegalStateException('The advertised application host is stopped')
+        def address=row.card.host?.url?:row.card.url
+        if(!address)throw new IllegalArgumentException('This AppCard has no host URL')
+        URI uri=URI.create(address.toString())
+        if(!(uri.scheme in ['http','https'])||!uri.host)throw new IllegalArgumentException('Application URL must use HTTP or HTTPS')
+        uri
+    }
+    void openApplication(Map row){background{Desktop.desktop.browse(appUri(row))}}
+    void loadCardDetails(){
+        Map row=selectedCard;def active=observations
+        if(row==null||active==null)return
+        cardProperties.load.enabled=false;cardProperties.notice.text='Loading verified card parts…'
+        background{
+            try{Map full=active.resolveCard(row);later{if(observations.is(active)&&selectedCard?.id==row.id&&selectedCard?.issuer==row.issuer)showCard(full,false)}}
+            catch(Exception error){later{if(selectedCard?.id==row.id){cardProperties.load.enabled=true;cardProperties.notice.text='Could not load parts: '+error.message}}}
+        }
+    }
     void showCard(Map row,boolean reveal){
         selectedCard=row
         cardProperties.showCard(row)
-        cardDetails.text=row.kind.capitalize()+'Card · '+row.title+'\nGroup: '+row.group+'\nIssuer: '+row.issuer+'\nSpace bindings: '+(row.spaces?row.spaces.join(', '):'None declared')+'\n\n'+pretty(row.card)
+        cardDetails.text=row.kind.capitalize()+'Card · '+row.title+'\nGroup: '+row.group+'\nIssuer: '+row.issuer+'\nObserved: '+(row.observation?:'Advertised')+'\nAdvertisement expires: '+(row.expiresAt?:'Unknown')+'\nSpace bindings: '+(row.spaces?row.spaces.join(', '):'None declared')+'\n\n'+pretty(row.card)
         cardDetails.caretPosition=0
         if(reveal){onCardInspection.call();if(toolsPanel instanceof JTabbedPane)((JTabbedPane)toolsPanel).selectedComponent=cardDetailsPanel}
     }

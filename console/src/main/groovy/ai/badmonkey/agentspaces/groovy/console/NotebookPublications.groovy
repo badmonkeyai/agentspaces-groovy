@@ -3,6 +3,8 @@ package ai.badmonkey.agentspaces.groovy.console
 
 import ai.badmonkey.agentspaces.api.ad.*
 import ai.badmonkey.agentspaces.api.space.*
+import ai.badmonkey.agentspaces.cards.AssetCalls
+import ai.badmonkey.agentspaces.cards.ChatApprovals
 import ai.badmonkey.examples.cards.CatalogHost
 import ai.badmonkey.examples.cards.models.TribuoClassifierModel
 import ai.badmonkey.agentspaces.connect.*
@@ -100,6 +102,11 @@ class NotebookPublications {
             h.snapshot()
         }catch(Throwable error){h.close();throw error}
     }
+    AssetCalls.ApprovalVerifier chatApprovals(String groupName,String spaceName){
+        if(kernel.runtime==null)throw new IllegalStateException('Start the peer before creating a chat verifier')
+        def lane=kernel.runtime.context(groupName).group().space(spaceName)
+        new ChatApprovals({->lane.readAllEntries(Template.of(Object),2000).findAll{it.type().tokenize('#')[0].endsWith('ChatMessage')}.collect{entry->new ChatApprovals.Line(PublicationData.copy(entry.value()) as Map,entry.issuer().peer().value())}} as java.util.function.Supplier)
+    }
     Map standardAsset(Map raw){
         Handle h=prepare('asset',raw)
         try{
@@ -121,10 +128,15 @@ class NotebookPublications {
             Map access=[mode:readable?(operations.isEmpty()?'read-only':'read-invoke'):'invoke',protocol:readable?'aspace:cap/data-query':AssetInvocations.CAPABILITY,
                 space:'data',logicalName:spec.name.toString(),version:h.data.version,
                 requestType:readable?DataQuery.name:AssetInvocation.name,responseType:readable?DataResult.name:AssetInvocationResult.name]
+            if(readable)access.putAll([query:'aspace:cap/data-query',parameters:'',required:''])
             if(!operations.isEmpty())access.putAll([invoke:AssetInvocations.CAPABILITY,'invoke-ops':operations.keySet().join(',')])
             if(spec.inputSchema)access['input-schema']=spec.inputSchema.toString()
             if(spec.entrySpace)access.putAll([entrySpace:spec.entrySpace.toString(),entryType:spec.entryType.name])
+            (spec.effects?:[:]).each{k,v->if(!operations.containsKey(k.toString()))throw new IllegalArgumentException('Unknown effects operation '+k);access['effects.'+k]=AssetCalls.effects(v)}
+            (spec.confirm?:[:]).each{k,v->if(!operations.containsKey(k.toString())||!(v=='chat'||v=='alert'||v.toString().startsWith('#')))throw new IllegalArgumentException('Invalid confirmation operation/policy '+k);access['hitl.'+k]=v.toString()}
             access=metadata(spec.access,access,'access')
+            def verifier=spec.approvalVerifier
+            if(verifier!=null&&!(verifier instanceof AssetCalls.ApprovalVerifier))throw new IllegalArgumentException('approvalVerifier must implement ApprovalVerifier')
             if(readable&&operations.isEmpty()&&access.parameters)throw new IllegalArgumentException('Snapshot queries accept no named parameters')
             Duration freshness=Duration.parse((spec.freshness?:'PT30S').toString())
             if(freshness.zero||freshness.negative)throw new IllegalArgumentException('Standard query freshness must be positive')
@@ -135,15 +147,20 @@ class NotebookPublications {
                 describeAssets:{group,issuer,now->[factory.call()]},
                 query:{String requested,Map params->
                     if(requested!=asset||!readable)return AssetProvider.QueryResult.failed('Unknown query asset')
-                    if(!params.isEmpty())return AssetProvider.QueryResult.failed('This snapshot accepts no parameters')
+                    if(!AssetCalls.decode(access,params).values().isEmpty())return AssetProvider.QueryResult.failed('This snapshot accepts no parameters')
                     AssetProvider.QueryResult.of(table)
                 },
                 invoke:{String requested,String operation,Map params,String invocationId,def requester->
                     if(requested!=asset||!operations.containsKey(operation))return AssetProvider.InvokeResult.failed('unknown-operation','notebook','Unknown operation')
                     try{
-                        Map result=PublicationData.copy(invoke(operations[operation],params,invocationId)) as Map
-                        AssetProvider.InvokeResult.of(result.collectEntries{k,v->[(k.toString()):String.valueOf(v)]})
-                    }catch(IllegalArgumentException e){AssetProvider.InvokeResult.failed('bad-params','notebook',e.message)}
+                        def decoded=AssetCalls.decode(access,params)
+                        def permit=AssetCalls.authorize(factory.call(),operation,decoded,invocationId,requester,verifier)
+                        try{
+                            Map result=PublicationData.copy(invoke(operations[operation],decoded.values(),invocationId)) as Map
+                            def response=AssetProvider.InvokeResult.of(result.collectEntries{k,v->[(k.toString()):String.valueOf(v)]})
+                            permit.commit();response
+                        }finally{permit.close()}
+                    }catch(AssetCalls.ConfirmationRequired e){AssetProvider.InvokeResult.failed('confirmation-required','notebook',e.message)}catch(IllegalArgumentException e){AssetProvider.InvokeResult.failed('bad-params','notebook',e.message)}
                 }
             ] as AssetProvider
             [DataQuery,DataResult,AssetInvocation,AssetInvocationResult].each{kernel.schemas.register(it)}
@@ -200,9 +217,9 @@ class NotebookPublications {
                 provenance,evaluations,strings(s.costHints,'costHints'),strings(s.residency,'residency'),(s.engine?:'notebook') as String,[h.group.identity().peerId()])}
             if(s.toolName){
                 if(s.toolRequest==null)throw new IllegalArgumentException('toolName requires toolRequest')
-                standardAsset([name:s.toolName,group:s.group,version:s.version,space:'data',protocol:'asset-invoke',
+                standardAsset([effects:[predict:'reads'],name:s.toolName,group:s.group,version:s.version,space:'data',protocol:'asset-invoke',
                     description:'Prediction tool for '+s.name,inputSchema:s.inputSchema,
-                    operations:[predict:{Map params,String id->invoke(s.predict,invoke(s.toolRequest,params,id))}]])
+                    operations:[predict:{Map params,String id->invoke(s.predict,invoke(s.toolRequest,params.collectEntries{k,v->[(k):v==null?null:v.toString()]},id))}]])
             }
             h.snapshot()
         }catch(Throwable e){h.close();throw e}
@@ -260,6 +277,39 @@ class NotebookPublications {
         if(callback instanceof clojure.lang.IFn){if(args.length==1)return callback.invoke(args[0]);if(args.length==2)return callback.invoke(args[0],args[1])}
         throw new IllegalArgumentException('Handler must be a Groovy closure or Clojure function')
     }
+    static Object invokeAgentAction(def group,AgentCard card,String name,Object request,Class response,Duration timeout){
+        if(group.id()!=card.group())throw new IllegalArgumentException('Card belongs to another group')
+        if(timeout==null||timeout.zero||timeout.negative||timeout>Duration.ofMinutes(5))throw new IllegalArgumentException('Timeout must be positive and at most five minutes')
+        def action=card.actions()?.find{it.name()==name}
+        if(action==null||!(action.kind() in ['take','notify','ordered-take','embabel-action']))throw new IllegalArgumentException('Choose an invocable declared action')
+        def schema=group.schemaRegistry()
+        if(request==null||!request.class.isRecord()||!response.isRecord())throw new IllegalArgumentException('Supply locally defined request and response records')
+        String input=schema.register(request.class),output=schema.register(response)
+        if(!action.consumes().any{it==input||it==request.class.name}||!action.produces().any{it==output||it==response.name})throw new IllegalArgumentException('Local types do not match the declared action')
+        String lane=action.space()?:card.spaceBindings()[input]?:card.spaceBindings()[request.class.name]
+        if(!lane&&group.spaceNames().size()==1)lane=group.spaceNames().first()
+        if(!lane)throw new IllegalArgumentException('Action has no unambiguous input space')
+        String resultLane=card.spaceBindings()[output]?:card.spaceBindings()[response.name]?:lane
+        def shared=(request.class.recordComponents*.name).intersect(response.recordComponents*.name)
+        if(shared.empty)throw new IllegalArgumentException('Use a correlated request/reply action; chat actions use their thread')
+        Map tags = [:]
+        if(action.kind()=='embabel-action')tags.put('aspace.action',card.agent().localName()+'.'+name)
+        def resultSpace=group.space(resultLane)
+        def template=Template.of(response)
+        shared.each{field->template=template.where(field.toString(),Matchers.eq(request.getClass().getMethod(field.toString()).invoke(request)))}
+        def prior=resultSpace.readAllEntries(template,200)
+        if(prior.size()>=200)throw new IllegalStateException('Too many matching prior results; use a fresh correlation id')
+        Set baseline=prior.collect{it.entryId()} as Set
+        group.space(lane).write(request,Lease.of(Duration.ofSeconds(30)),tags)
+        def correlation=ai.badmonkey.agentspaces.agent.remote.Correlation.sharedFields()
+        long deadline=System.nanoTime()+timeout.toNanos()
+        while(System.nanoTime()<deadline){
+            def result=resultSpace.readAllEntries(template,200).find{!baseline.contains(it.entryId())&&it.issuer().peer()==card.issuer()&&correlation.matches(request,it.value())}
+            if(result)return Optional.of(result.value())
+            Thread.sleep(20)
+        }
+        Optional.empty()
+    }
     static Object request(def group,Advertisement card,Object request,Class response,Duration timeout){
         if(timeout==null||timeout.zero||timeout.negative)throw new IllegalArgumentException('Request timeout must be positive')
         if(group.id()!=card.group())throw new IllegalArgumentException('Card belongs to a different group')
@@ -290,6 +340,7 @@ class NotebookPublications {
         ai.badmonkey.agentspaces.groovy.workflow.WorkflowRun workflowRun
         CatalogHost.HostedCard catalog
         ConnectorRuntime connector
+        ai.badmonkey.agentspaces.discovery.AppCardPublisher appPublisher
         boolean connectorStarted=false
         Closure factory
         Handle(NotebookPublications registry,Map spec,Map data,def group){this.registry=registry;this.spec=spec;this.data=data;this.group=group}
@@ -324,10 +375,14 @@ class NotebookPublications {
                     provider=workflowRun;resources.add(workflowRun)
                 }
                 Advertisement card=factory.call()
-                if(catalog!=null){catalog.start();def status=catalog.snapshot();if(status.state=='degraded')throw new IllegalStateException(status.error as String)}else if(connector!=null){
+                Advertisement advertised=card
+                if(catalog!=null){catalog.start();def status=catalog.snapshot();if(status.state=='degraded')throw new IllegalStateException(status.error as String);advertised=catalog.advertisedCard()}else if(connector!=null){
                     if(!connectorStarted){connector.start();connectorStarted=true}else connector.refreshCards()
+                }else if(card instanceof AppCard){
+                    if(appPublisher==null)appPublisher=new ai.badmonkey.agentspaces.discovery.AppCardPublisher(group.identity(),group.discovery())
+                    advertised=appPublisher.publish(card).get(10,TimeUnit.SECONDS)
                 }else group.discovery().publish(new AdvertisementSigner().sign(card,group.identity()))
-                synchronized(data){data.card=SnapshotValues.freeze(catalog!=null?catalog.primaryCard():card);data.state='active';data.lastRenewed=Instant.now().toString();data.remove('error')}
+                synchronized(data){data.card=SnapshotValues.freeze(advertised);data.locallyObserved=group.discovery().find(Advertisement,{ad->ad.id()==advertised.id()&&ad.issuer()==advertised.issuer()&&ad.issued()==advertised.issued()} as java.util.function.Predicate).size()>0;data.state='active';data.lastRenewed=Instant.now().toString();data.remove('error')}
             }}}
             synchronized(registry.activation){
                 String previous=registry.activeRevisions[key]
@@ -357,10 +412,15 @@ class NotebookPublications {
             scheduler=Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory())
             scheduler.scheduleWithFixedDelay({try{publish.call()}catch(Throwable e){synchronized(data){data.state='degraded';data.error=e.message};ConsoleLog.error('Publication renewal failed: '+data.name,e)}} as Runnable,20,20,TimeUnit.SECONDS)
         }
-        Map snapshot(){synchronized(data){if(workflowRun!=null)data.workflow=workflowRun.snapshot();WorkspaceStore.JSON.readValue(WorkspaceStore.JSON.writeValueAsBytes(data),Map)}}
+        Map snapshot(){synchronized(data){
+            data.serviceState=data.state
+            data.admission='Not asserted · notebook-hosted capability'
+            if(data.card instanceof Map){data.cardExpiresAt=Instant.parse(data.card.issued as String).plus(Duration.parse(data.card.ttl as String)).toString();data.discoveryState=closed?'Lapsing · cached card expires at '+data.cardExpiresAt:'Published locally · remote discovery is eventual'}
+            if(workflowRun!=null)data.workflow=workflowRun.snapshot();WorkspaceStore.JSON.readValue(WorkspaceStore.JSON.writeValueAsBytes(data),Map)}}
         @Override synchronized void close(){
             if(closed)return
             closed=true;scheduler?.shutdownNow()
+            if(appPublisher!=null){appPublisher.withdraw(cardId());appPublisher.close()}
             resources.reverseEach{try{it.close()}catch(Exception e){ConsoleLog.error('Publication cleanup failed',e)}}
             synchronized(data){data.state='stopped';data.stopped=Instant.now().toString()}
         }

@@ -112,6 +112,7 @@
   </properties>
 
   <modules>
+    <module>card-contract</module>
     <module>groovy</module>
     <module>groovy-concurrent</module>
     <module>card-catalog</module>

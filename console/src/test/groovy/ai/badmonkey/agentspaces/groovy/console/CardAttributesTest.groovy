@@ -33,6 +33,9 @@ console.publishModel([name:'classifier',group:'shop',version:'2',space:'orders',
             assertThat(app.card.host.url).isEqualTo(app.url)
             assertThat(app.card.host.signOn).isEqualTo('none')
             assertThat(app.card.host.status).isEqualTo('serving')
+            assertThat(app.locallyObserved).isEqualTo(true)
+            assertThat(app.admission as String).contains('Not asserted')
+            assertThat(app.cardExpiresAt as String).isNotBlank()
             ["console.publishApp([name:'bad',group:'shop',html:'x',reads:['shop/orders']])",
              "console.publishAsset([name:'bad',group:'shop',space:'orders',shape:'rows',snapshot:[],access:[space:'elsewhere']])",
              "console.publishAsset([name:'bad',group:'shop',space:'orders',shape:'rows',snapshot:[],issuer:'someone'])"].each{source->

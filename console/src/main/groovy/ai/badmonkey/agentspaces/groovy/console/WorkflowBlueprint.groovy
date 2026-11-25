@@ -43,9 +43,10 @@ class WorkflowBlueprint {
                     if(!(c.descending instanceof Boolean))throw new IllegalArgumentException('descending must be Boolean')
                     break
                 case 'query':case 'invoke':
-                    keys(c,['logicalName','issuer','parameters','operation','resultField','starter','provider'],node.id)
+                    keys(c,['logicalName','issuer','space','parameters','operation','resultField','starter','provider'],node.id)
                     text(c.logicalName,'logicalName')
                     if(c.issuer!=null)text(c.issuer,'issuer')
+                    if(c.space!=null)text(c.space,'space')
                     if(!(c.parameters instanceof Map)||c.parameters.size()>32)throw new IllegalArgumentException('Parameters must be an object with at most 32 fields')
                     c.parameters.each{k,v->text(k,'parameter name');if(!(v instanceof String)||v.length()>2000)throw new IllegalArgumentException('Parameter values must be strings or $value/$runId/$key bindings')}
                     if(node.kind=='invoke'){text(c.operation,'operation');if(c.resultField!=null&&!(c.resultField instanceof String))throw new IllegalArgumentException('resultField must be text')}
@@ -135,7 +136,7 @@ class WorkflowBlueprint {
         if(clj)source=source.replace('(def visual-definition', '(defn visual-finite [n] (let [v (double n)] (when-not (Double/isFinite v) (throw (IllegalArgumentException. "Non-finite workflow value"))) v))\n(def visual-definition')
         else source=source.replace('visualDefinition =', 'double visualFinite(double n) { if (!Double.isFinite(n)) throw new IllegalArgumentException("Non-finite workflow value"); n }\nvisualDefinition =')
         Map deps=[:]
-        stages.findAll{it.kind in ['query','invoke']}.each{node->deps[node.id]=[logicalName:node.config.logicalName,protocol:node.kind=='query'?'aspace:cap/data-query':'aspace:cap/asset-invoke']+(node.config.issuer ? [issuer:node.config.issuer]:[:])+(node.kind=='invoke' ? [operation:node.config.operation]:[:])}
+        stages.findAll{it.kind in ['query','invoke']}.each{node->deps[node.id]=[logicalName:node.config.logicalName,protocol:node.kind=='query'?'aspace:cap/data-query':'aspace:cap/asset-invoke']+(node.config.space ? [space:node.config.space]:[:])+(node.config.issuer ? [issuer:node.config.issuer]:[:])+(node.kind=='invoke' ? [operation:node.config.operation]:[:])}
         if(clj)source+='    :dependencies '+CatalogRecipes.literal(deps,true)+'\n    :stages [\n'
         else deps.each{k,v->source+='    asset('+CatalogRecipes.literal(k,false)+', '+CatalogRecipes.literal(v,false)+')\n'}
         stages.eachWithIndex{node,index->

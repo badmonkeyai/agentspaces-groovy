@@ -19,7 +19,8 @@ public final class JsonFileAsset extends TableAsset {
   }
 
   protected Map<String, String> access() {
-    return Map.of("parameters", "path");
+    return Map.of(
+        "parameters", "path", "required", Rows.text(config, "path", "").isBlank() ? "path" : "");
   }
 
   protected List<Map<String, String>> execute(Map<String, String> p) throws Exception {

@@ -3,6 +3,24 @@ package ai.badmonkey.agentspaces.groovy.console
 import org.junit.jupiter.api.Test
 import static org.assertj.core.api.Assertions.*
 class CardSnippetsTest {
+    @Test void platformCardsAndSelectedInteractionsProduceSafeSkeletons(){
+        Map base=[group:'shop',id:'a',issuer:'p',title:'test']
+        List rows=[base+[kind:'asset',card:[access:[mode:'invoke','invoke-ops':'call','input-schema':'{}']]],
+          base+[kind:'asset',card:[access:[mode:'read-only',query:'aspace:cap/data-query',parameters:'region,limit',required:'region']]],
+          base+[kind:'agent',selectedAction:'run',card:[actions:[[name:'run',kind:'take']]]],
+          base+[kind:'agent',selectedThread:[space:'conversations',key:'main',scope:'tree'],card:[:]],
+          base+[kind:'app',card:[url:'https://example.com']]]
+        rows.each{row->
+            String source=CardSnippets.build(row).source
+            new GroovyClassLoader().parseClass(source)
+            String clj=CardSnippets.build(row,'clojure').source
+            def reader=new java.io.PushbackReader(new StringReader(clj))
+            while(clojure.lang.LispReader.read(reader,false,reader,false)!=reader){}
+        }
+        assertThat(CardSnippets.build(rows.first()).source as String).contains('AssetInvocations','encode')
+        assertThat(CardSnippets.build(rows[2]).source as String).contains('invokeAgentAction','request = null')
+    }
+
     @Test void generatesBothLanguagesWithoutGuessingCustomConstructors(){
         ['asset','model','agent','app'].each{kind->
             Map row=[kind:kind,group:'shop',id:"card'\n\"x",issuer:'peer',title:'example',card:[access:[space:'data',requestType:'custom.Input',responseType:'custom.Output'],limits:[space:'inference',requestType:'custom.Input',responseType:'custom.Output']]]

@@ -341,3 +341,21 @@ correlated results, fork/join, reduction, stop and failed-publication cleanup.
 mvn -pl console -am test -Dtest=WorkflowApiTest \
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
+
+
+Schema-backed operation dependencies use the standard JSON `arguments` envelope,
+preserving nested values. `ctx.invoke([approval: proofId], 'alias', 'operation',
+parameters)` passes a confirmation proof separately from business inputs; the
+provider validates it. Workflow definitions do not bypass provider confirmation.
+
+
+## Calling platform cards
+
+Invocation compatibility comes from `invoke-ops`, not a console-specific
+`protocol` key. Standard readable cards use `query=aspace:cap/data-query`.
+A dependency may set `space:'connector-data'`; otherwise its card's `access.space`
+is used, then `data`. The dependency route is an explicit local configuration,
+not a new wire field. Issuer pinning and ambiguity refusal still apply.
+Both `ctx.query('alias', parameters)` and
+`ctx.invoke('alias', 'operation', parameters)` work without an options map;
+use named `timeout:` / `approval:` options when needed.

@@ -6,6 +6,7 @@ package ai.badmonkey.agentspaces.groovy.console
 class RemoteObservation implements AutoCloseable {
     final IsolatedSession session
     RemoteObservation(IsolatedSession session){this.session=session}
+    Map resolveCard(Map row){session.request('resolveCard',[group:row.group,id:row.id,issuer:row.issuer]).get(10,java.util.concurrent.TimeUnit.SECONDS) as Map}
     Map snapshot(){session.request('snapshot').get() as Map}
     Map events(){session.request('events').get() as Map}
     void renew(){session.request('renew').get()}

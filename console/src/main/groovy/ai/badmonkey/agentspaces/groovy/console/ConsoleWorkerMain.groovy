@@ -76,6 +76,7 @@ class ConsoleWorkerMain {
             case 'reset':return kernel.reset().thenApply{observations?.close();observations=kernel.runtime==null?null:new ObservationAdapter(kernel.runtime);null}
             case 'stopPeer':observations?.close();observations=null;return kernel.stopPeer()
             case 'snapshot':return SnapshotValues.freeze(observations.snapshot())
+            case 'resolveCard':return observations.resolveCard(args)
             case 'events':return observations.events()
             case 'renew':observations.renew();return null
             case 'read':return freezeRead(observations.read(args.group as String,args.space as String,kernel.schemas.resolve(args.type as String),(args.limit?:200) as int))

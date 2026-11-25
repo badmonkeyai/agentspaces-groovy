@@ -43,7 +43,7 @@ class WorkflowBuilder {
     void asset(Map spec,String alias){asset(alias,spec)}
     void asset(String alias,Map spec) {
         if(!alias||dependencies.containsKey(alias))throw new IllegalArgumentException('Duplicate or empty dependency alias')
-        if(spec.keySet()-['logicalName','protocol','operation','issuer'])throw new IllegalArgumentException('Unknown card dependency options')
+        if(spec.keySet()-['logicalName','protocol','operation','issuer','space'])throw new IllegalArgumentException('Unknown card dependency options')
         if(!spec.logicalName || !(spec.protocol in ['aspace:cap/data-query','aspace:cap/asset-invoke']))throw new IllegalArgumentException('Declare logicalName and a supported standard protocol')
         if(spec.protocol=='aspace:cap/asset-invoke'&&!spec.operation)throw new IllegalArgumentException('Invocation dependency needs operation')
         dependencies[alias]=new LinkedHashMap(spec)

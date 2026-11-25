@@ -74,6 +74,40 @@ class CatalogAlgorithmsTest {
   }
 
   @Test
+  void savedQueriesAdvertiseTheirOwnParametersAndBindValues() {
+    var sql =
+        new DuckDbQueryAsset(
+            Map.of(
+                "name",
+                "sql",
+                "queries",
+                Map.of(
+                    "region",
+                    "select * from input where region=:region and ':ignored'=':ignored'")),
+            this::rows);
+    var cards =
+        sql.describeAssets(
+            new ai.badmonkey.agentspaces.common.id.GroupId("g"),
+            new ai.badmonkey.agentspaces.common.id.PeerId("p"),
+            java.time.Instant.EPOCH);
+    var saved =
+        cards.stream().filter(c -> c.shape().equals("query:region")).findFirst().orElseThrow();
+    assertThat(saved.access())
+        .containsEntry("query", "aspace:cap/data-query")
+        .containsEntry("parameters", "region,limit")
+        .containsEntry("required", "region");
+    assertThat(sql.query(saved.asset(), Map.of("region", "East")).rows()).hasSize(2);
+    assertThat(sql.query(saved.asset(), Map.of("region", "East", "limit", "1")).rows()).hasSize(1);
+    for (String limit : List.of("0", "201", "no", "-1"))
+      assertThat(sql.query(saved.asset(), Map.of("region", "East", "limit", limit)).error())
+          .contains("1..200");
+    assertThat(sql.query(saved.asset(), Map.of("region", "East' OR '1'='1")).rows()).isEmpty();
+    assertThat(sql.query(saved.asset(), Map.of()).error()).contains("Required");
+    assertThat(sql.query(saved.asset(), Map.of("region", "East", "unknown", "x")).error())
+        .contains("Unknown");
+  }
+
+  @Test
   void csvHandlesQuotedRowsAndRefusesEscapesAndMalformedRows() throws Exception {
     Files.writeString(
         root.resolve("orders.csv"),

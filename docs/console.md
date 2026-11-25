@@ -112,7 +112,7 @@ Join reports **Connected** only after the beacon has been read and the host's TC
 
 A dedicated collaboration peer owns `console-chat` and `console-notebooks`; closing all application notebook tabs does not stop chat. **Leave share** stops that console's collaboration peer; closing the application also closes it and its beacon. A guest's copied beacon URL still points to the original host, so fresh joins require the host to remain available.
 
-This release is explicitly a **development share**, using the `dev-local` profile: traffic is not encrypted and reachable peers can join. The signed beacon is checked during discovery, but does not provide invitation-only admission. The protected invitation/enrollment design remains in the [collaboration SRAD](../../srad/agentspaces-groovy-collaboration.md). Do not treat this mode as a private channel.
+This release is explicitly a **development share**, using the `dev-local` profile: traffic is not encrypted and reachable peers can join. The signed beacon is checked during discovery, but does not provide invitation-only admission. The protected invitation/enrollment design remains in the [collaboration SRAD](../../docs/systems-engineering/srad/agentspaces-groovy-collaboration.md). Do not treat this mode as a private channel.
 
 Source sharing excludes runtime results, output, peer YAML, local file paths, and arbitrary layout metadata. The separate connection record carries only whitelisted public TCP connection metadata. Secrets typed into cell source are included when that source is shared. Source publications are limited to 256 KiB, split into bounded parts, and accepted only after complete assembly and SHA-256 verification. Publications renew while connected, expire after 90 seconds without renewal, and presence expires after 20 seconds. Chat retains up to 200 locally visible messages, each at most 4000 characters, under 30-minute leases. Members may retain received data after withdrawal or leaving. Discovery and local views can lag.
 
@@ -142,7 +142,7 @@ The checked-in example uses plain loopback TCP under the explicit `dev-local` pr
 
 ## Tabs and Simple Groovy
 
-**New notebook** opens another block notebook. **Getting started** opens a fresh guided example. **Simple Groovy** opens one large Groovy editor, with Run controls at the top and execution output below, similar to the standard Groovy console. It supports selection execution and shared variables across runs without notebook cell controls.
+**New → New notebook** opens another block notebook. **Load → Getting started** opens a fresh guided example. **New → New Groovy File** (or **Simple Groovy** on the empty-workspace screen) opens one large Groovy editor, with Run controls at the top and execution output below, similar to the standard Groovy console. It supports selection execution and shared variables across runs without notebook cell controls.
 
 **Open notebook / script…** accepts workspace JSON or an ordinary `.groovy` file. Groovy files open in Simple Groovy and Save preserves their plain source; notebook JSON preserves cells and their layout. A tab's **×** or **Close tab** closes only its own peer, with an unsaved-edit recovery prompt. Switching tabs leaves other peers running and restores the selected notebook's explorer, browser, and execution output.
 
@@ -165,7 +165,7 @@ agent('worker') { /* verbs */ }
 bind(agentDefinition)        // managed by this run
 ```
 
-An assignment such as `orders = group('shop').space('orders')` adds a shared binding variable. `def orders = ...` creates a variable local to that block's script. Imports belong to the block in which you write them. Types compiled by one block remain available by their fully qualified names or imports in later blocks.
+An assignment such as `orders = group('shop').space('orders')` adds a shared binding variable. `def orders = ...` creates a variable local to that block's script. Imports from a block that ran successfully carry over to later blocks (see [Setup imports](#setup-imports-result-objects-and-pane-layout)). Types compiled by one block remain available by their fully qualified names or imports in later blocks.
 
 Editing a class or record requires **Reset Context**, followed by rerunning Types and dependent blocks. Reset closes managed resources, clears variables/results and the compiler generation, and keeps the peer alive. **Restart Peer** additionally closes and recreates the runtime from the selected YAML. Neither operation rolls back entries already sent or remote work already completed.
 
@@ -196,7 +196,7 @@ Save and Save as use compact disk and disk-with-pencil icons to the right of Run
 
 ## Logistics readiness notebooks
 
-Click **Readiness notebooks** in the top menu to open a linked Operations, Data, Tribuo, Report, and Workflow suite as five independent peers. Operations publishes synthetic shipments; Data uses FuzzyCSV, DuckDB, GINQ, and XChart and exposes a signed AssetCard; Tribuo queries it, trains a classifier, and exposes a callable ModelCard. Report composes both cards into a dispatch brief and publishes an AppCard. Run Operations, Data and Tribuo first, then Report and/or Workflow. Workflow uses the saved visual design to query the data card, apply packaged validation, select a row and call the model tool; it publishes an AgentCard. The optional consumer cells in Operations remain available.
+Choose **Load → Readiness Notebooks** in the top bar to open a linked Operations, Data, Tribuo, Report, and Workflow suite as five independent peers. Operations publishes synthetic shipments; Data uses FuzzyCSV, DuckDB, GINQ, and XChart and exposes a signed AssetCard; Tribuo queries it, trains a classifier, and exposes a callable ModelCard. Report composes both cards into a dispatch brief and publishes an AppCard. Run Operations, Data and Tribuo first, then Report and/or Workflow. Workflow uses the saved visual design to query the data card, apply packaged validation, select a row and call the model tool; it publishes an AgentCard. The optional consumer cells in Operations remain available.
 
 Tribuo is included in the default build and desktop bundle; all five notebooks run through the standard launcher. See [the complete example](../examples/readiness/README.md) for launch commands, shared wire contracts, measured evaluation, and licensing/packaging details.
 

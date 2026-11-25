@@ -179,6 +179,8 @@ public final class CatalogHost {
     private Thread predictionThread;
     private ScheduledExecutorService renewal;
     private volatile boolean started, closed;
+    private ai.badmonkey.agentspaces.discovery.AppCardPublisher appPublisher;
+    private Advertisement issuedCard;
     private volatile String lastError;
     private Advertisement last;
 
@@ -388,6 +390,8 @@ public final class CatalogHost {
                       AssetInvocations.CAPABILITY,
                       "invoke-ops",
                       model.operation(),
+                      "effects." + model.operation(),
+                      "reads",
                       "input-schema",
                       schema)));
         }
@@ -402,6 +406,9 @@ public final class CatalogHost {
               || !operation.equals(model.operation()))
             return InvokeResult.failed("unknown-operation", "catalog", "Unknown operation");
           try {
+            p =
+                ai.badmonkey.agentspaces.cards.AssetCalls.decode(Map.of("input-schema", "model"), p)
+                    .strings();
             Map<String, String> result = new LinkedHashMap<>(model.infer(p));
             result.put("model", name);
             result.put("version", model.version());
@@ -473,13 +480,22 @@ public final class CatalogHost {
       }
     }
 
+    /** The actual level-shaped card, distinct from the full authored app. */
+    public Advertisement advertisedCard() {
+      return issuedCard == null ? primaryCard() : issuedCard;
+    }
+
     public synchronized void refresh() {
       if (closed) return;
       last = null;
       last = primaryCard();
       if (connector != null) connector.refreshCards();
-      if (app != null || model != null)
-        discovery.publish(new AdvertisementSigner().sign(last, identity));
+      if (app != null) {
+        if (appPublisher == null)
+          appPublisher =
+              new ai.badmonkey.agentspaces.discovery.AppCardPublisher(identity, discovery);
+        issuedCard = appPublisher.publish((AppCard) last).join();
+      } else if (model != null) discovery.publish(new AdvertisementSigner().sign(last, identity));
       lastError = null;
     }
 
@@ -491,7 +507,7 @@ public final class CatalogHost {
       result.put(
           "state",
           closed ? "stopped" : lastError != null ? "degraded" : started ? "active" : "prepared");
-      result.put("card", primaryCard());
+      result.put("card", advertisedCard());
       if (lastError != null) result.put("error", lastError);
       if (connector != null) {
         result.put("queriesExecuted", connector.executed());
@@ -504,6 +520,10 @@ public final class CatalogHost {
     public synchronized void close() {
       if (closed) return;
       closed = true;
+      if (appPublisher != null) {
+        appPublisher.withdraw(id("app"));
+        appPublisher.close();
+      }
       if (renewal != null) renewal.shutdownNow();
       if (predictionThread != null) predictionThread.interrupt();
       if (connector != null) connector.close();

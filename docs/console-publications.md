@@ -230,3 +230,69 @@ signed standard cards over TCP, dispatches DataQuery and AssetInvocation through
 the actual ToolBelt, and verifies the repeated read comes from the shared cache.
 The standard notebook tests separately exercise the trained readiness and market
 classifiers through their companion operation cards.
+
+
+## Canonical asset arguments and confirmation
+
+Readable cards advertise `access.query=aspace:cap/data-query`, `parameters`, and
+`required`; `protocol` remains for older console clients. Consumers prefer
+`query` when present. Parameter-free snapshots advertise empty parameter lists.
+
+For an operation with `inputSchema`, send a JSON object under `arguments`.
+Notebook callbacks receive its original JSON types, including nested lists/maps.
+The portable `ai.badmonkey.agentspaces.cards.AssetCalls` helper is available in
+both notebook languages:
+
+```groovy
+Map params = AssetCalls.encode(card, [value: 4, options: [unit: 'hours']], null)
+def reply = AssetInvocations.invoke(group.space('data'), card, 'predict', params,
+    Duration.ofSeconds(3)).get()
+```
+
+```clojure
+(ai.badmonkey.agentspaces.cards.AssetCalls/encode card {"value" 4} nil)
+```
+
+Legacy flat parameters still work. Clients that send flat fields alongside the
+JSON envelope must send matching values. Malformed JSON, duplicate keys,
+non-object payloads and conflicting fields fail with `bad-params`. Schema content
+is discovery metadata; callbacks remain responsible for validating their business
+inputs. Workflow invocation and Fleet-generated operation snippets use the encoder.
+
+Publication accepts `effects:[operation:'writes']` and
+`confirm:[operation:'chat']`. Effects accept comma-separated flags, such as
+`effects:[operation:'writes,destructive,open-world']` (also `reads`, `destructive`, `open-world` effects;
+`alert` and `#desk` confirmation policies). The server enforces confirmation:
+metadata alone never permits execution. Supply an `approvalVerifier` implementing
+`AssetCalls.ApprovalVerifier`. `console.chatApprovals('my-group','conversations')`
+creates a verifier backed by authenticated chat-space entries. It requires the
+caller's question, an exact operation/argument-bound question ID, a later person
+approval in the same thread from another peer, and the approval ID in transport
+parameter `approval`. The client can use `ChatApprovals.questionId` to construct
+the question ID. Register the conversation's ChatMessage schema on the provider.
+
+A verifier instance reserves proofs during execution, commits them on success,
+and releases them on failure. It refuses replay and fails closed at 4096 spent
+proofs. Keep one verifier for the service lifetime. Its ledger is in memory;
+restart/persistent replay protection requires an application-owned durable verifier.
+The person field is asserted by an authenticated chat writer, not a signed human
+identity. Alert/desk policies require their own verifier; the chat adapter refuses
+them. Missing verifiers or proofs return `confirmation-required` without invoking
+the callback. Workflow callers can supply `approval:` as an invocation option.
+
+
+## Publication and observation
+
+Notebook publication is a hosted capability, not enterprise registry admission.
+The Publications table labels its state **Local service state**, while details
+name advertisement expiry and whether the provider is stopped with cached cards
+still lapsing. These facts do not assert that a remote invocation succeeded.
+A notebook-hosted ModelCard remains valid for non-LLM inference; gateway admission
+and routing are separate governed operations.
+
+Static notebook apps and ChartRenderApp publish through the core AppCardPublisher.
+It applies the group's compatibility level, prepares spill documents, and reissues
+cards when that level changes. Stopping a service withdraws it from the publisher
+and stops renewal; cached advertisements lapse by their actual TTL. The static
+publisher remains `assembled/static`; A2UI/Express authoring is a separate future
+feature and uses no new card fields here.

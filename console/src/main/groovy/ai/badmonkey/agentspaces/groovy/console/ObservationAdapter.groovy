@@ -50,9 +50,16 @@ class ObservationAdapter implements AutoCloseable {
         String browseSpace=null,browseType=null
         if(card instanceof AssetCard){kind='asset';title=card.asset();spaces.addAll([card.access().space,card.access().entrySpace].findAll{it});browseSpace=card.access().entrySpace?:card.access().space;browseType=card.access().entryType?:card.access().responseType}
         else if(card instanceof ModelCard){kind='model';title=card.name()+'@'+card.version();if(card.limits().space)spaces.add(card.limits().space);browseSpace=card.limits().space;browseType=card.limits().responseType}
-        else if(card instanceof AgentCard){kind='agent';title=card.agent().localName();spaces.addAll(card.spaceBindings().values());card.actions()?.each{if(it.space())spaces.add(it.space())};browseSpace=spaces.find();browseType=card.produces().find()?:card.consumes().find()}
+        else if(card instanceof AgentCard){kind='agent';title=card.agent().localName();spaces.addAll(card.spaceBindings().values());card.threads()?.each{spaces.add(it.space())};card.actions()?.each{if(it.space())spaces.add(it.space())};browseSpace=spaces.find();browseType=card.produces().find()?:card.consumes().find()}
         else{kind='app';title=card.name()+'@'+card.version();card.reads().each{String ref->spaces.add(ref.startsWith(group+'/')?ref.substring(group.length()+1):ref)};browseSpace=spaces.find()}
-        [id:card.id(),issued:card.issued().toString(),group:group,kind:kind,title:title,issuer:card.issuer().value(),spaces:spaces.toList().sort(),browseSpace:browseSpace,browseType:browseType,card:SnapshotValues.freeze(card,budget)]
+        [expiresAt:card.issued().plus(card.ttl()).toString(),observation:'Advertised · admission not asserted',id:card.id(),issued:card.issued().toString(),group:group,kind:kind,title:title,issuer:card.issuer().value(),spaces:spaces.toList().sort(),browseSpace:browseSpace,browseType:browseType,card:SnapshotValues.freeze(card,budget)]
+    }
+    Map resolveCard(Map row){
+        def discovery=runtime.context(row.group as String).group().discovery()
+        def current=discovery.find(Advertisement,{ad->ad.id()==row.id&&ad.issuer().value()==row.issuer} as java.util.function.Predicate).find()
+        if(current==null)throw new IllegalStateException('Card is no longer advertised; refresh Fleet')
+        def full=discovery.resolve(current).get(8,TimeUnit.SECONDS)
+        cardRow(row.group as String,full,SnapshotValues.budget())
     }
     Object traffic() { TrafficPanel.of(runtime.node()).data() }
     Object content() {

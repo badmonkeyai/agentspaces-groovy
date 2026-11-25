@@ -49,9 +49,11 @@ public final class CsvAsset extends TableAsset {
                 "path",
                 "input-schema",
                 "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"additionalProperties\":false}"));
+    a.put("required", configuredPath.isBlank() ? "path" : "");
     if (output != null) {
       a.put("invoke", "aspace:cap/asset-invoke");
       a.put("invoke-ops", "ingest");
+      a.put("effects.ingest", "writes");
       a.put("outputSpace", Rows.text(config, "outputSpace", ""));
     }
     return a;
@@ -103,6 +105,7 @@ public final class CsvAsset extends TableAsset {
       return InvokeResult.failed(
           "unknown-operation", "catalog", "ingest requires a configured outputSpace");
     try {
+      parameters = ai.badmonkey.agentspaces.cards.AssetCalls.decode(access(), parameters).strings();
       // A retry reuses the result already projected into the destination, including after connector
       // restart.
       var prior =

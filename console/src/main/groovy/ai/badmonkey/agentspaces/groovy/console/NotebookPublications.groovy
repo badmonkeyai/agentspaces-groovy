@@ -239,6 +239,29 @@ class NotebookPublications {
             h.snapshot()
         }catch(Throwable e){h.close();throw e}
     }
+    Map contentCollection(Map raw){
+        Handle h=prepare('asset',raw)
+        try{
+            def content=kernel.runtime.context(h.spec.group.toString()).content().orElseThrow{new IllegalStateException('Enable content before publishing a collection')}
+            def collection=new ai.badmonkey.agentspaces.content.CollectionAssetProvider(content,[ai.badmonkey.agentspaces.content.CollectionAssetProvider.Collection.all(h.spec.name.toString(),'Notebook artifact collection')])
+            Closure cards={group,issuer,now->collection.describeAssets(group,issuer,now).collect{c->new AssetCard(c.id(),c.issuer(),c.group(),c.issued(),c.ttl(),c.asset(),c.uri(),c.description(),c.shape(),c.freshness(),c.costHints(),c.access()+[query:'aspace:cap/data-query',space:'data',logicalName:h.spec.name.toString()])}}
+            def provider=[describeAssets:cards,query:{String asset,Map params->collection.query(asset,params)}] as AssetProvider
+            h.connector=new ConnectorRuntime(h.group.space('data'),h.group.discovery(),h.group.identity(),'collection-'+h.data.revision,provider,h.group.id(),h.group.clock(),Duration.ofSeconds(30))
+            h.resources.add(h.connector);h.activate{cards(h.group.id(),h.group.identity().peerId(),h.group.clock().instant()).first()};h.snapshot()
+        }catch(Throwable e){h.close();throw e}
+    }
+    Map surfaceApp(Map raw){
+        Handle h=prepare('app',raw)
+        try{
+            Map spec=h.spec
+            if(!(spec.binding?.isRunning()))throw new IllegalArgumentException('Supply a live surface-feed binding')
+            if(spec.binding.card().issuer()!=h.group.identity().peerId()||spec.binding.card().group()!=h.group.id())throw new IllegalArgumentException('Feed must be owned by this peer and group')
+            h.resources.add(spec.binding)
+            def ui=new AppCard.Ui('a2ui','1.0',[ai.badmonkey.agentspaces.a2ui.Surface.BASIC_CATALOG,ai.badmonkey.agentspaces.a2ui.VizCatalog.ID],spec.binding.card().agent().localName(),'views',['main'])
+            h.activate{new AppCard(h.cardId(),h.group.identity().peerId(),h.group.id(),h.group.clock().instant(),h.ttl(),spec.name.toString(),'fed','a2ui',h.group.identity().peerId().value(),[spec.group+'/views'],['refresh'],'','','',h.data.version,[],ui,null,null,null,null)}
+            h.snapshot()
+        }catch(Throwable e){h.close();throw e}
+    }
     Map app(Map raw){
         Handle h=prepare('app',raw)
         try{

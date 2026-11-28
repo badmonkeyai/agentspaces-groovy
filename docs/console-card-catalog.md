@@ -13,11 +13,11 @@ Written for: Groovy, Clojure and JVM developers starting small interoperable ser
 - [Saved DuckDB reads](#saved-duckdb-reads)
 <!-- /toc -->
 
-The `agentspaces-example-cards` artifact in `card-catalog/` contains fifteen providers.
+The `agentspaces-example-cards` artifact in `card-catalog/` contains seventeen providers; the optional GINQ pack adds an eighteenth.
 It depends on the standard SDK and selected data/ML/chart libraries, not the console,
 Groovy, Clojure, Spring or a planning agent. Chart rendering uses headless Java2D.
 This first artifact includes its SQL, chart and ML dependencies; separate optional
-packs remain future work.
+packs can register additional providers through ServiceLoader; GINQ is the first pack.
 
 ## Try it in the console
 
@@ -36,7 +36,7 @@ After running:
 - **Fleet → Cards** shows the advertised AssetCards, ModelCard and AppCard.
 - Select a card for its full properties; right-click **Add to cell** for client code.
 - Select the chart AppCard and choose **Open application** for the live web page.
-- **Recipes → Card Catalog** contains thirty publisher starters: all fifteen services in both languages.
+- **Recipes → Card Catalog** contains thirty-six publisher starters: all eighteen services in both languages.
   The Load example remains a compact tour of the original seven providers.
 
 The classifier also publishes a companion `predict` AssetCard. There are seven
@@ -211,3 +211,7 @@ The provider still accepts its original base card plus `query` selector. Queries
 remain configured local SELECTs with external access disabled and a 200-row bound.
 Catalog model operations accept schema-backed JSON `arguments` and legacy flat
 features. CSV ingestion advertises `effects.ingest=writes`.
+
+## Expanded services and infrastructure
+
+See [Card services, agents and infrastructure examples](console-infrastructure.md) for the extended Load examples, optional GINQ pack, paged CSV, HTML reporting, LLM task agents, checkpoint recovery, deployment manifests, A2UI feeds and content collections.

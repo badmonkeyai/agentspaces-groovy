@@ -35,3 +35,5 @@ The README is short by design: what this is, the quick start, and how to add it 
 | [Building](building.md) | contributors who build this repository | Maven with `gmavenplus-plugin` 5.1.0 compiles the Groovy sources; JUnit Jupiter runs the tests (no Spock build exists for Groovy 6). |
 
 - [Swing UX and performance review](console-swing-ux-review.md): implementation findings, component options, and a profiling plan.
+
+- [Card services, agents and infrastructure examples](console-infrastructure.md)

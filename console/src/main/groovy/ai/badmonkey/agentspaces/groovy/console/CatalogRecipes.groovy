@@ -2,8 +2,8 @@
 package ai.badmonkey.agentspaces.groovy.console
 /** Source-only starters for the same reusable JVM catalog in either notebook language. */
 class CatalogRecipes {
-    static final List<Map> ENTRIES=['csv','transform','align','profile','sql','classifier','chart-app','json','rest','validate','join','rolling','match','regressor','anomaly'].collectMany{type->
-        ['groovy','clojure'].collect{language->[id:'catalog-'+language+'-'+type,title:(language=='clojure'?'Clojure · ':'')+[csv:'CSV asset',transform:'Table transforms',align:'Schema alignment',profile:'Data profile',sql:'Named DuckDB query',classifier:'Tribuo classifier',('chart-app'):'ChartRenderApp',json:'JSON / JSONL asset',rest:'REST JSON asset',validate:'Data validation',join:'Lookup join',rolling:'Rolling time-series features',match:'Record matching candidates',regressor:'Tribuo regression',anomaly:'Tribuo anomaly detection'][type],category:'Card Catalog',summary:'Publish a reusable '+type+' provider. Standard protocols; source insertion executes nothing.']}
+    static final List<Map> ENTRIES=['csv','transform','align','profile','sql','classifier','chart-app','json','rest','validate','join','rolling','match','regressor','anomaly','html-report','ginq','paged-csv'].collectMany{type->
+        ['groovy','clojure'].collect{language->[id:'catalog-'+language+'-'+type,title:(language=='clojure'?'Clojure · ':'')+[csv:'CSV asset',transform:'Table transforms',align:'Schema alignment',profile:'Data profile',sql:'Named DuckDB query',classifier:'Tribuo classifier',('chart-app'):'ChartRenderApp',json:'JSON / JSONL asset',rest:'REST JSON asset',validate:'Data validation',join:'Lookup join',rolling:'Rolling time-series features',match:'Record matching candidates',regressor:'Tribuo regression',anomaly:'Tribuo anomaly detection',('html-report'):'HTML report asset',ginq:'Compiled GINQ queries',('paged-csv'):'Paged CSV asset'][type],category:'Card Catalog',summary:'Publish a reusable '+type+' provider. Standard protocols; source insertion executes nothing.']}
     }.asImmutable()
     static List<Map> build(String id,String group,java.nio.file.Path directory=null){
         Map entry=ENTRIES.find{it.id==id};if(entry==null)throw new IllegalArgumentException('Unknown catalog recipe')
@@ -19,6 +19,7 @@ class CatalogRecipes {
         if(!ENTRIES.any{it.id=='catalog-groovy-'+type})throw new IllegalArgumentException('Unknown catalog provider type')
         Map spec=[name:'example-'+type,group:group,type:type]
         switch(type){
+            case 'paged-csv':spec.putAll([root:(directory?:java.nio.file.Path.of(System.getProperty('user.dir'))).toString(),path:'large.csv']);break
             case 'csv':spec.putAll([root:(directory?:java.nio.file.Path.of(System.getProperty('user.dir'))).toString(),path:'orders.csv']);break
             case 'json':spec.putAll([root:(directory?:java.nio.file.Path.of(System.getProperty('user.dir'))).toString(),path:'records.jsonl',format:'jsonl']);break
             case 'rest':spec.putAll([url:'https://jsonplaceholder.typicode.com/posts',fields:[id:'/id',title:'/title']]);break
@@ -31,6 +32,8 @@ class CatalogRecipes {
             case 'align':spec.putAll([rows:[[shipmnt_id:'S1',amount:42]],targetColumns:['shipment_id','amount']]);break
             case 'classifier':spec.putAll([features:['utilization','slack'],label:'status',rows:(0..<24).collect{i->[utilization:0.2+(i%5)*0.15,slack:i%6,status:i%6<3?'RISK':'READY']}]);break
             case 'chart-app':spec.putAll([title:'Catalog chart',x:'region',y:'amount',rows:[[region:'East',amount:42],[region:'West',amount:27]]]);break
+            case 'html-report':spec.putAll([title:'Logistics report',rows:[[region:'East',amount:42],[region:'West',amount:27]]]);break
+            case 'ginq':spec.putAll([rows:[[region:'East',amount:42],[region:'West',amount:27]]]);break
             case 'sql':spec.putAll([rows:[[region:'East',amount:42],[region:'East',amount:27]],queries:[summary:'select region, sum(cast(amount as double)) as total from input group by region']]);break
             default:spec.rows=[[region:'East',amount:42],[region:'West',amount:27]]
         }

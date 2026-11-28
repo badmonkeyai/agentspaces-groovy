@@ -17,7 +17,7 @@ import java.util.function.*;
 
 /** Runtime host independent of notebook, Groovy, Clojure, Spring and Swing. */
 public final class CatalogHost {
-  public static final List<String> TYPES =
+  private static final List<String> BASE_TYPES =
       List.of(
           "csv",
           "transform",
@@ -33,7 +33,25 @@ public final class CatalogHost {
           "rolling",
           "match",
           "regressor",
-          "anomaly");
+          "anomaly",
+          "html-report",
+          "paged-csv");
+  private static final Map<String, ai.badmonkey.examples.cards.spi.CatalogProviderFactory> PACKS =
+      packs();
+  public static final List<String> TYPES =
+      java.util.stream.Stream.concat(BASE_TYPES.stream(), PACKS.keySet().stream()).toList();
+
+  private static Map<String, ai.badmonkey.examples.cards.spi.CatalogProviderFactory> packs() {
+    Map<String, ai.badmonkey.examples.cards.spi.CatalogProviderFactory> result = new TreeMap<>();
+    ServiceLoader.load(ai.badmonkey.examples.cards.spi.CatalogProviderFactory.class)
+        .forEach(
+            p -> {
+              if (BASE_TYPES.contains(p.type()) || result.putIfAbsent(p.type(), p) != null)
+                throw new IllegalStateException("Duplicate catalog pack: " + p.type());
+            });
+    return Map.copyOf(result);
+  }
+
   private final String groupName;
   private final GroupId group;
   private final PeerIdentity identity;
@@ -75,7 +93,7 @@ public final class CatalogHost {
     String name = Rows.text(config, "name", type);
     if (!name.matches("[A-Za-z0-9._-]{1,80}"))
       throw new IllegalArgumentException("Invalid catalog name");
-    if (!Set.of("csv", "json", "rest").contains(type)
+    if (!Set.of("csv", "json", "rest", "paged-csv").contains(type)
         && !config.containsKey("rows")
         && Rows.text(config, "sourceAsset", "").isBlank())
       throw new IllegalArgumentException("Configure rows or sourceAsset");
@@ -114,7 +132,9 @@ public final class CatalogHost {
           case "profile" -> new DataProfileAsset(effective, input);
           case "align" -> new SchemaAlignAsset(effective, input);
           case "sql" -> new DuckDbQueryAsset(effective, input);
-          default -> throw new IllegalArgumentException("Unknown catalog type");
+          case "html-report" -> new HtmlReportAsset(effective, input);
+          case "paged-csv" -> new PagedCsvAsset(effective);
+          default -> PACKS.get(type).create(effective, input);
         };
     return new HostedCard(name, "asset", provider, null, null, revision, effective);
   }

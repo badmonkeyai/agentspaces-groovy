@@ -53,9 +53,20 @@ class NotebookWindow {
         bottomViews.addTab('Execution',notebookOutput);bottomViews.addTab('Errors',errors)
         def menu=new JPanel(new FlowLayout(FlowLayout.LEFT))
         def create=WorkspaceWindow.button('New'){}
-        create.addActionListener{popup(create,['New window':{newWindow()},'New notebook':{addNotebook(WorkspaceStore.empty())},'Workflow designer…':{WorkflowDesigner.open(this)},'New Groovy File':{addNotebook(NotebookTemplates.simple())},'New Clojure notebook':{Map cljDoc=NotebookFiles.clojure('(+ 20 22)');cljDoc.layout.mode='stack';addNotebook(cljDoc)},'New Clojure File':{addNotebook(NotebookFiles.clojure(';; Clojure notebook\n(+ 20 22)'))}])};menu.add(create)
+        create.addActionListener{popup(create,['New window':{newWindow()},'New notebook':{addNotebook(WorkspaceStore.empty())},'New card service…':{CatalogWorkbench.choose(this)},'New LLM task agent':{InfrastructureNotebooks.open(this,'llm')},'New recoverable workflow':{InfrastructureNotebooks.open(this,'recovery')},'New managed flow':{InfrastructureNotebooks.open(this,'deployment')},'New A2UI chart feed':{InfrastructureNotebooks.open(this,'a2ui')},'New artifact collection':{InfrastructureNotebooks.open(this,'content')},'Workflow designer…':{WorkflowDesigner.open(this)},'New Groovy File':{addNotebook(NotebookTemplates.simple())},'New Clojure notebook':{Map cljDoc=NotebookFiles.clojure('(+ 20 22)');cljDoc.layout.mode='stack';addNotebook(cljDoc)},'New Clojure File':{addNotebook(NotebookFiles.clojure(';; Clojure notebook\n(+ 20 22)'))}])};menu.add(create)
         def load=WorkspaceWindow.button('Load'){}
-        load.addActionListener{popup(load,['Getting started':{addNotebook(NotebookTemplates.tutorial())},'Readiness Notebooks':{ReadinessNotebooks.openAll(this)},'Clojure market analysis':{MarketNotebooks.openAll(this)},'Card catalog · Groovy':{CatalogNotebooks.open(this,'groovy')},'Card catalog · Clojure':{CatalogNotebooks.open(this,'clojure')}])};menu.add(load)
+        load.addActionListener{
+            Map examples=['Getting started':{addNotebook(NotebookTemplates.tutorial())},
+                'Readiness Notebooks':{ReadinessNotebooks.openAll(this)},
+                'Clojure market analysis':{MarketNotebooks.openAll(this)},
+                'Card catalog':['Groovy':{CatalogNotebooks.open(this,'groovy')},'Clojure':{CatalogNotebooks.open(this,'clojure')}],
+                'More card examples':['Groovy':{CatalogWorkbench.open(this,'groovy')},'Clojure':{CatalogWorkbench.open(this,'clojure')}]]
+            InfrastructureNotebooks.TITLES.each{kind,title->
+                String exampleKind=kind
+                examples[title]=['Groovy':{InfrastructureNotebooks.open(this,exampleKind,'groovy')},'Clojure':{InfrastructureNotebooks.open(this,exampleKind,'clojure')}]
+            }
+            popup(load,examples)
+        };menu.add(load)
         menu.add(WorkspaceWindow.button('Open notebook / script…'){open()})
         runAllButton=WorkspaceWindow.button('Run all notebooks'){runAll.start()}
         runAllButton.icon=new NotebookIcons('play');runAllButton.text='';runAllButton.toolTipText='Run all notebooks left to right; wait for completion, then pause 2 seconds before the next tab'
@@ -120,7 +131,13 @@ class NotebookWindow {
         WorkspaceWindow.later{body.dividerLocation=240;main.dividerLocation=Math.max(440,frame.width-690);content.dividerLocation=Math.max(250,(int)content.height-bottomHeight-5)}
     }
     static void popup(JButton button,Map actions){
-        def menu=new JPopupMenu();actions.each{label,action->def item=new JMenuItem(label);item.addActionListener{action.call()};menu.add(item)};menu.show(button,0,button.height)
+        def menu=new JPopupMenu();populateMenu(menu,actions);menu.show(button,0,button.height)
+    }
+    static void populateMenu(def menu,Map actions){
+        actions.each{label,action->
+            if(action instanceof Map){def child=new JMenu(label.toString());populateMenu(child,action);menu.add(child)}
+            else{def item=new JMenuItem(label.toString());item.addActionListener{action.call()};menu.add(item)}
+        }
     }
     void setPaneVisible(String name,boolean visible){
         switch(name){

@@ -20,15 +20,19 @@ class PeerConfigDialog {
     final JCheckBox fileSharing=new JCheckBox('Enable content and persistent trees')
     boolean fileSharingChanged=false
     final JCheckBox localBeacon=new JCheckBox('Allow HTTP and private addresses')
-    final JLabel error=new JLabel(' '),identity=new JLabel(' ')
+    final JLabel error=new JLabel(' '),identity=new JLabel(' '),pws=new JLabel(' ')
     final JComboBox<String> defaultGroup=new JComboBox<>()
     final Closure chooserFactory,onSave
     Map source
     int selected=-1
     boolean loading=false
-    PeerConfigDialog(Window owner,Path current,Path notebook,Closure chooserFactory,Closure onSave,Map initial=null){
+    PeerConfigDialog(Window owner,Path current,Path notebook,Closure chooserFactory,Closure onSave,Map initial=null,Closure personalWorkspace={PwsAddress.defaults()}){
         this.chooserFactory=chooserFactory;this.onSave=onSave
-        source=current!=null?PeerConfiguration.load(current):(initial?:PeerConfiguration.defaults())
+        // A new peer joins the personal workspace's home group when a PWS answers (PWS-A-04); every field stays editable.
+        Map workspace=current==null&&initial==null?personalWorkspace.call() as Map:null
+        if(workspace?.configuration)pws.text='Joins your personal workspace at '+workspace.url+'. Edit anything before saving.'
+        else if(workspace?.error)pws.text='Personal workspace at '+workspace.url+' not read: '+workspace.error
+        source=current!=null?PeerConfiguration.load(current):(initial?:(workspace?.configuration as Map)?:PeerConfiguration.defaults())
         path.text=current?.toString()?:notebook?.toAbsolutePath()?.resolveSibling(notebook.fileName.toString().replaceFirst(/\.[^.]+$/,'')+'-peer.yaml')?.toString()?:Path.of(System.getProperty('user.home'),'.agentspaces-groovy-console','peer-'+UUID.randomUUID()+'.yaml').toString()
         dialog=new JDialog(owner,'Configure peer',Dialog.ModalityType.MODELESS);dialog.defaultCloseOperation=WindowConstants.DISPOSE_ON_CLOSE
         def settings=new JPanel(new GridLayout(0,2,8,8))
@@ -45,7 +49,7 @@ class PeerConfigDialog {
         actions.add(WorkspaceWindow.button('Validate'){try{commitGroup();PeerConfiguration.validate(model());error.text='Valid configuration. Save does not start a peer.'}catch(Exception e){error.text=e.message}})
         actions.add(WorkspaceWindow.button('Save'){save(false)})
         actions.add(WorkspaceWindow.button('Save & restart peer'){save(true)})
-        def footer=new JPanel(new GridLayout(0,1,4,4));footer.add(identity);footer.add(error);footer.add(actions)
+        def footer=new JPanel(new GridLayout(0,1,4,4));footer.add(pws);footer.add(identity);footer.add(error);footer.add(actions)
         def body=new JPanel(new BorderLayout(12,12));body.border=BorderFactory.createEmptyBorder(18,18,18,18);body.add(settings,BorderLayout.NORTH);body.add(groupBody,BorderLayout.CENTER);body.add(footer,BorderLayout.SOUTH)
         groups.addListSelectionListener{e->if(!e.valueIsAdjusting&&!loading){commitGroup();select(groups.selectedIndex)}}
         WorkspaceWindow.changed(keystore.document){identity.text=keystore.text.trim()?'Persistent identity in '+keystore.text:'Ephemeral identity: a new peer identity after each restart.'}

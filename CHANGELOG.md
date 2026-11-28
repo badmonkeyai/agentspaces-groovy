@@ -2,10 +2,23 @@
 
 What changed in the Groovy library, the concurrent bridge and the console, newest first. The Java core's history is in `docs/dvit/CHANGELOG.md` of the AgentSpaces workspace.
 
-## Unreleased: 0.7.0
+## Unreleased
 
-Work since the 0.6.0 release, for 0.7.0. The build reads 0.7.0-SNAPSHOT; nothing is published.
+- Expanded the example catalog to eighteen providers: bounded HTML reports, version-pinned paged CSV, and a separately packaged, compiled GINQ provider with saved-query cards.
+- Added New/Load/Recipe starters in Groovy and Clojure for the extended catalog, model-wire LLM task agents, replicated batch checkpoints, FlowManifest deployment, A2UI chart feeds and content manifest collections. Starters open as source without executing.
+- Added gateway-issuer checks, replacement-peer recovery and deployment lifecycle tests. The LLM starter defaults to an explicitly labeled offline mock; real gateways remain separately provisioned.
+- Documented the infrastructure APIs and their recovery, deployment and rendering boundaries in `docs/console-infrastructure.md`.
 
+## 0.7.0 (released 2026-11-27)
+
+Released on 2026-11-27. Work since the 0.6.0 release; the build reads 0.7.0.
+
+- **The PWS is pinned (2026-11-27).**
+  - Configure peer trusts a `pws.json` only when you own it and no one else can write it, and requires the beacon to be signed by its PeerID (re-asks too) and the home group to be its id.
+  - It accepts only literal loopback seeds, and allows plain HTTP only on loopback unless the PWS is pinned.
+  - It gives each notebook its own port and identity.
+- **Invite groups (2026-11-26).** When the PWS's home group admits by invite, Configure peer fills in a join credential the PWS's local invite signs for this console's identity (kept in `~/.agentspaces-groovy-console/pws-keys`), so the notebook joins with no approval.
+- **Configure peer joins your personal workspace (2026-11-26).** A new peer's form starts filled in to join the home group of the personal workspace (`agentspaces-pws`) when one answers: the join reference and loopback seed from its verified beacon document, the beacon URL in the bootstrap chain, and file sharing on. `AGENTSPACES_PWS=off` turns it off.
 - **`agentspaces-groovy-console`, a new optional desktop module.** A notebook for a fleet: Groovy blocks beside a fleet explorer, a typed space browser and a message composer, each tab with its own peer. It adds Markdown and Clojure cells, the Recipe Book, beacon join and serve, publish as a card, Add to space file sharing, export to a script or an HTML presentation, and a native bundle (unsigned). `docs/console.md` and the `docs/console-*.md` pages describe it.
 - **Collaboration is a development share.** Share and Join share add chat, published source and presence. Traffic is not encrypted, any peer that can reach the share can join, and there is no invitation-only admission.
 - **The Workflow API.** A workflow is a named set of agent bindings built from stages: map, filter, take, notify, ordered take, join and reduce. Groovy: `ai.badmonkey.agentspaces.groovy.workflow` (`Workflows`, `WorkflowDefinition`, `WorkflowRun`, `WorkflowContext`). Clojure: the `agentspaces.workflow` namespace in the same artifact. `docs/workflow-api.md` has the detail.

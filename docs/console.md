@@ -38,7 +38,7 @@ For the checked-in two-peer example:
 console/bin/agentspaces-groovy-console examples/console-orders/worker.agconsole.json
 ```
 
-On Windows, use `console/bin/agentspaces-groovy-console.ps1` from PowerShell. The Maven package step writes `console/target/runtime-classpath.txt`; the launcher combines it with the compiled console and Groovy library. The GUI artifact is `ai.badmonkey.agentspaces:agentspaces-groovy-console:0.7.0-SNAPSHOT`. Ordinary library consumers acquire no GUI dependency.
+On Windows, use `console/bin/agentspaces-groovy-console.ps1` from PowerShell. The Maven package step writes `console/target/runtime-classpath.txt`; the launcher combines it with the compiled console and Groovy library. The GUI artifact is `ai.badmonkey.agentspaces:agentspaces-groovy-console:0.7.0`. Ordinary library consumers acquire no GUI dependency.
 
 A workspace opens as source. **Start Session** loads the referenced YAML and joins the configured group. **Configure peer…** edits the peer form; **Import YAML…** loads an existing configuration. Imported references outside the workspace directory require explicit selection. **▶ Run notebook** starts the configured peer if needed and runs all enabled code cells, including workers, in order. **▶ Run**, **Selection**, and Control+Enter or Command+Enter evaluate individual code cells. Shift+Enter runs a cell and moves to the next one. Opening a document never executes its blocks or resolves their `@Grab` dependencies.
 
@@ -120,7 +120,7 @@ The editor uses distinct readable colors for Groovy keywords, strings, comments,
 
 ## Configure a peer
 
-**Configure peer…** opens a form for the bind address, security profile, identity directory, default group, and each group’s founding or join settings, seeds, and spaces. Validation catches invalid addresses and duplicate groups before saving. Advanced YAML settings survive form edits. **Save** changes configuration without starting code; **Save & restart** applies it by restarting this notebook’s peer. The banner shows the active peer identity, bind address, groups, and observed peer count.
+**Configure peer…** opens a form for the bind address, security profile, identity directory, default group, and each group’s founding or join settings, seeds, and spaces. For a notebook with no peer YAML yet, when your personal workspace (PWS) runs, the form starts filled in to join its home group: `join: aspace://<home>`, the PWS's loopback seed, its beacon URL in the bootstrap chain, `dev-local`, and file sharing on. The console finds the PWS through `AGENTSPACES_PWS` (a URL, or `off`) or a live `~/.agentspaces/pws.json`, and uses the home group only after the PWS's beacon document verifies. A line above the buttons says so, and every field stays editable. Validation catches invalid addresses and duplicate groups before saving. Advanced YAML settings survive form edits. **Save** changes configuration without starting code; **Save & restart** applies it by restarting this notebook’s peer. The banner shows the active peer identity, bind address, groups, and observed peer count.
 
 Leave the identity directory blank for an ephemeral development identity. Set a directory to keep the same identity across restarts; a relative directory resolves against the saved YAML’s directory. Give each concurrently running peer its own bind port and identity directory. Configuring the built-in tutorial before its first run retains both catalogue and orders spaces.
 

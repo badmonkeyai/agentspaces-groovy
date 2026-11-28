@@ -304,6 +304,8 @@ class SessionKernel implements AutoCloseable {
         Map publishWorkflow(Map spec,ai.badmonkey.agentspaces.groovy.workflow.WorkflowDefinition definition){kernel.publications.workflow(spec,definition)}
         def chatApprovals(String group,String space='conversations'){kernel.publications.chatApprovals(group,space)}
         Object invokeAgentAction(String group,ai.badmonkey.agentspaces.api.ad.AgentCard card,String action,Object request,Class response,java.time.Duration timeout){NotebookPublications.invokeAgentAction(kernel.runtime.context(group).group(),card,action,request,response,timeout)}
+        Map publishContentCollection(Map spec){kernel.publications.contentCollection(spec)}
+        Map publishSurfaceApp(Map spec){kernel.publications.surfaceApp(spec)}
         Map publishCatalog(Map spec){kernel.publications.catalog(spec)}
         Map publishAsset(Map spec){kernel.publications.asset(spec)}
         Map publishModel(Map spec){kernel.publications.model(spec)}

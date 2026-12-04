@@ -42,6 +42,7 @@ class PeerConfigDialog {
         def groupTools=new JPanel(new FlowLayout(FlowLayout.LEFT))
         groupTools.add(WorkspaceWindow.button('Add group'){commitGroup();source.agentspaces.groups.add([name:'group-'+(source.agentspaces.groups.size()+1),founding:'group-'+UUID.randomUUID(),seeds:[],spaces:[[name:'data']]]);refresh(source.agentspaces.groups.size()-1)})
         groupTools.add(WorkspaceWindow.button('Remove group'){if(selected>=0&&source.agentspaces.groups.size()>1){source.agentspaces.groups.remove(selected);selected=-1;refresh(0)}})
+        groupTools.add(WorkspaceWindow.button('Request to join…'){requestToJoin()})
         def groupBody=new JPanel(new BorderLayout(8,8));groupBody.add(new JScrollPane(groups),BorderLayout.WEST);groupBody.add(form,BorderLayout.CENTER);groupBody.add(groupTools,BorderLayout.SOUTH)
         def actions=new JPanel(new FlowLayout(FlowLayout.RIGHT))
         actions.add(WorkspaceWindow.button('Import YAML…'){importYaml()})
@@ -112,6 +113,40 @@ class PeerConfigDialog {
         if(!(source.agentspaces.security instanceof Map))source.agentspaces.security=[:]
         source.agentspaces.security.profile=profile.selectedItem
         source
+    }
+    /**
+     * Asks a personal workspace to admit this peer to the selected group, an invite group of that workspace
+     * (PWS-N-11): shows the verification code the owner compares, waits for them, and puts the credential
+     * in the group's join-credential. The peer needs a lasting identity for that, so an empty identity
+     * directory gets one of its own.
+     */
+    void requestToJoin(){
+        commitGroup()
+        if(selected<0)return
+        Map g=source.agentspaces.groups[selected]
+        String groupId=(g.join?:'') as String
+        if(!groupId.startsWith('aspace://')){error.text='Put the group\'s aspace:// id in the join reference first.';return}
+        String suggested=''
+        try{String first=split(beaconUrl.text).find();if(first){URI u=URI.create(first);suggested=u.scheme+'://'+u.rawAuthority}}catch(Exception ignored){}
+        String url=JOptionPane.showInputDialog(dialog,'The address of the personal workspace that holds '+groupId+' (for example http://192.168.1.20:7671):',suggested)
+        if(!url?.trim())return
+        if(!keystore.text.trim())keystore.text=Path.of(System.getProperty('user.home'),'.agentspaces-groovy-console','keys',UUID.randomUUID().toString()).toString()
+        Path keys=Path.of(keystore.text.trim())
+        String who='Groovy console on '+(InetAddress.localHost.hostName?:'this machine')
+        error.text='Asking '+url.trim()+'…'
+        Thread.startDaemon('join-request'){
+            try{
+                JoinRequest request=JoinRequest.of(url.trim(),keys)
+                String code=request.post(groupId,who)
+                SwingUtilities.invokeLater{error.text='Verification code '+code+': the owner approves only if they see the same code. Waiting for them…'}
+                Map outcome=request.await(java.time.Duration.ofMinutes(10),java.time.Duration.ofSeconds(2)){!dialog.displayable}
+                SwingUtilities.invokeLater{
+                    if(outcome==null)error.text='No answer within 10 minutes; the request stays pending at the workspace.'
+                    else if(outcome.status=='approved'){g['join-credential']=outcome.credential;error.text='Approved. Save to keep the credential in this group; the peer presents it when it joins.'}
+                    else error.text='The request ended: '+outcome.status+(outcome.reason?' ('+outcome.reason+')':'')+'.'
+                }
+            }catch(Exception e){SwingUtilities.invokeLater{error.text=e.message?:e.class.simpleName}}
+        }
     }
     void importYaml(){
         def chooser=chooserFactory.call(null);chooser.dialogTitle='Import existing peer YAML'

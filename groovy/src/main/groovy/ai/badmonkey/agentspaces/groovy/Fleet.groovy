@@ -49,9 +49,9 @@ import java.nio.file.Path
  * ({@code AgentSpacesConsoleAutoConfiguration}, {@code AgentSpacesA2aAutoConfiguration});
  * {@code console { enabled }} and {@code a2a { enabled }} are keywords the
  * DSL accepts, and every {@code start} refuses them naming the starter, so a
- * peer never believes it serves what it does not. {@code BeaconLocator} beans
- * and {@code PeerNodeCustomizer}s are Spring beans; the runtime joins with
- * each group's seeds, multicast when enabled, and the default bootstrap chain.
+ * peer never believes it serves what it does not. Bootstrap blocks use the
+ * shared framework-free chain. Runtime options accept ordered locators,
+ * a bootstrapChainFactory, and a dnsResolver without a Spring context.
  */
 @CompileStatic
 final class Fleet {

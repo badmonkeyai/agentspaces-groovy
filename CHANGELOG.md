@@ -4,14 +4,17 @@ What changed in the Groovy library, the concurrent bridge and the console, newes
 
 ## Unreleased
 
+- Bootstrap parity: global/per-group bootstrap configuration uses the shared framework-free chain, with custom locator/factory/DNS injection and core-managed recovery. Groovy YAML, DSL, and notebooks retain their locator configuration.
+
+- Configure peer's **Request to join…** asks a personal workspace to admit the peer to one of its invite groups: it shows the verification code the owner compares, waits for them, and puts the credential in the group's `join-credential` (`JoinRequest`).
 - Expanded the example catalog to eighteen providers: bounded HTML reports, version-pinned paged CSV, and a separately packaged, compiled GINQ provider with saved-query cards.
 - Added New/Load/Recipe starters in Groovy and Clojure for the extended catalog, model-wire LLM task agents, replicated batch checkpoints, FlowManifest deployment, A2UI chart feeds and content manifest collections. Starters open as source without executing.
 - Added gateway-issuer checks, replacement-peer recovery and deployment lifecycle tests. The LLM starter defaults to an explicitly labeled offline mock; real gateways remain separately provisioned.
 - Documented the infrastructure APIs and their recovery, deployment and rendering boundaries in `docs/console-infrastructure.md`.
 
-## 0.7.0 (released 2026-11-27)
+## 0.7.0 (released 2026-11-28)
 
-Released on 2026-11-27. Work since the 0.6.0 release; the build reads 0.7.0.
+Released to Maven Central on 2026-11-28. Work since the 0.6.0 release; the build reads 0.7.0.
 
 - **The PWS is pinned (2026-11-27).**
   - Configure peer trusts a `pws.json` only when you own it and no one else can write it, and requires the beacon to be signed by its PeerID (re-asks too) and the home group to be its id.

@@ -236,7 +236,7 @@ bootstrap:
   url-allow-private: true
 ```
 
-The console supports explicit URL resolution with global/per-group bootstrap settings, optional `beacon-peer` signer pinning, and signed documents only. It retains existing static seeds. This adapter does not install the Spring/Micronaut DNS, social, or full ordered bootstrap chain; those hosts retain their own integration.
+The console passes global/per-group bootstrap settings to the runtime’s shared locator chain, including URL, file, DNS, Kubernetes, ordering, and refresh policy. Optional `beacon-peer` pins the document signer; signatures remain required by default. The runtime retains configured seeds according to the chain order and re-resolves during recovery. Social invite configuration retains its separate host integration.
 
 ## Capability services
 

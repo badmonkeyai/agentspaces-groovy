@@ -16,6 +16,7 @@
 package ai.badmonkey.agentspaces.groovy
 
 import ai.badmonkey.agentspaces.spring.AgentSpacesProperties
+import ai.badmonkey.agentspaces.runtime.RuntimeProperties
 import groovy.transform.CompileStatic
 
 import java.lang.reflect.Method
@@ -74,7 +75,8 @@ class FleetBuilder {
     }
 
     FleetBuilder(Class<?> type, String path) {
-        this.type = type
+        this.type = type == AgentSpacesProperties ? RuntimeProperties :
+                type == AgentSpacesProperties.Group ? RuntimeProperties.Group : type
         this.path = path
     }
 

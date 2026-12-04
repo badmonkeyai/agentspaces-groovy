@@ -22,7 +22,7 @@
 
   <groupId>ai.badmonkey.agentspaces</groupId>
   <artifactId>agentspaces-groovy-parent</artifactId>
-  <version>0.7.0</version>
+  <version>0.8.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>AgentSpaces Groovy :: Parent</name>
   <description>
@@ -86,7 +86,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
-    <agentspaces.version>0.7.0</agentspaces.version>
+    <agentspaces.version>0.8.0-SNAPSHOT</agentspaces.version>
     <!-- Apache Groovy 6.0.0, general availability 2026-09-19. The one property
          a Groovy bump changes (SRAD GR-Q-MNT-02). -->
     <groovy.version>6.0.0</groovy.version>
@@ -379,7 +379,7 @@
       <build>
         <pluginManagement>
           <plugins>
-            <!-- The modules are Groovy, so the -javadoc jar Central requires is a Groovydoc jar
+            <!-- The Groovy modules are Groovy, so the -javadoc jar Central requires is a Groovydoc jar
                  (gmavenplus attaches it under the javadoc classifier); maven-javadoc-plugin finds
                  no Java sources here and attaches nothing. Managed, so it runs in the modules
                  that declare the plugin and never in this parent. -->
@@ -399,6 +399,28 @@
                   </configuration>
                 </execution>
               </executions>
+            </plugin>
+            <!-- card-contract and card-catalog are plain Java, with no Groovy to document, so they take
+                 the standard Javadoc jar instead. Managed the same way: it runs only in the modules
+                 that declare maven-javadoc-plugin, and only while this profile is active. -->
+            <plugin>
+              <groupId>org.apache.maven.plugins</groupId>
+              <artifactId>maven-javadoc-plugin</artifactId>
+              <version>${maven-javadoc-plugin.version}</version>
+              <executions>
+                <execution>
+                  <id>attach-javadocs</id>
+                  <phase>package</phase>
+                  <goals>
+                    <goal>jar</goal>
+                  </goals>
+                </execution>
+              </executions>
+              <configuration>
+                <quiet>true</quiet>
+                <doclint>all,-missing</doclint>
+                <release>${java.version}</release>
+              </configuration>
             </plugin>
           </plugins>
         </pluginManagement>

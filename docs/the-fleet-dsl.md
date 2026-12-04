@@ -39,10 +39,10 @@ the starter cannot infer; the hand-wired form is `OrderedTakes.over(...)` and
 `group.ordered(name, ordered)`, as `AnnotationPassthroughTest.wireOrdered`
 shows. `console { enabled }` and `a2a { enabled }` are keywords `Fleet.start`
 refuses, naming the starter: the runtime does not serve the fleet console or
-the A2A gateway, the starter's auto-configurations do. `BeaconLocator` beans
-and `PeerNodeCustomizer`s are Spring beans with no runtime equivalent; the
-runtime joins with each group's seeds, multicast when enabled, and the default
-bootstrap chain. `capabilities { gossipLearn() }` gives the same learner the
+the A2A gateway, the starter's auto-configurations do. `BeaconLocator` instances can be supplied through the runtime options block with
+`locator(instance)`. The runtime composes global and per-group `bootstrap` blocks
+through the shared bootstrap library; `bootstrapChainFactory(factory)` overrides
+property composition, and `dnsResolver(resolver)` replaces its DNS resolver. `capabilities { gossipLearn() }` gives the same learner the
 starter builds, pure averaging with no metrics space.
 
 The replication settings are two map-valued blocks, the starter's strict
@@ -68,3 +68,35 @@ space { horizon 'per-entry'; renewShorteningLog true }
   shortens a lease.
 - An unknown key in either block refuses at start, naming the keys the block
   takes.
+
+
+## Bootstrap through a beacon
+
+The runtime includes the framework-free bootstrap chain. Global `bootstrap` settings
+supply defaults; a group's settings override them. DSL keywords mirror
+`BootstrapSettings`, including URL, file, DNS, Kubernetes, ordering, deadlines,
+signer pinning, and refresh policy. YAML uses the same kebab-case keys as the
+Java and Micronaut bootstrap adapters.
+
+```groovy
+Fleet.start {
+    security { profile 'dev-local' }
+    transport { tls { enabled false } }
+    group('workspace') {
+        join 'aspace://REPLACE_WITH_TRUSTED_GROUP_ID'
+        bootstrap {
+            url 'http://127.0.0.1:7780/.well-known/agentspaces/beacon.json'
+            urlAllowPlain()
+            urlAllowPrivate()
+        }
+        space 'tasks'
+    }
+}
+```
+
+The two URL permissions enable a local PWS beacon. Production configurations use
+HTTPS and explicitly authorize private targets when necessary. Documents require
+valid signatures by default; `beaconPeer` optionally pins the publisher. The core
+retains the locator and re-resolves during recovery when the peer loses contact.
+Keep the beacon URL reachable when moving a P2P listener. Existing seed-only
+configurations keep their normal bootstrap behavior.

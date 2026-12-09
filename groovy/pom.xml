@@ -69,6 +69,13 @@
       <groupId>ai.badmonkey.agentspaces</groupId>
       <artifactId>agentspaces-pdt</artifactId>
     </dependency>
+    <!-- The fleet model service and session log records (models.Models, models.Sessions): plain records, no
+         framework, so the no-framework rule (GR-B-03) still holds. -->
+    <dependency>
+      <groupId>ai.badmonkey.agentspaces</groupId>
+      <artifactId>agentspaces-model-wire</artifactId>
+      <version>${agentspaces.version}</version>
+    </dependency>
     <!-- YAML configuration files for Fleet.start(Path). -->
     <dependency>
       <groupId>com.fasterxml.jackson.dataformat</groupId>

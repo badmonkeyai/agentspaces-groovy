@@ -4,6 +4,11 @@ What changed in the Groovy library, the concurrent bridge and the console, newes
 
 ## Unreleased
 
+- **Streaming:** `Models.stream(onText:, onThinking:, onRestart:) { .. }` streams a call through any fleet model server, starting over when another server takes the request, and cancels at the timeout.
+
+- **The fleet model service and session log, in Groovy's idiom** (`ai.badmonkey.agentspaces.groovy.models`; srad/agentspaces-springai-agent.md §10.15). `Models.over(fleet).chat { user '..'; assistant earlierReply }` calls any Spring AI or LangChain4j model server and answers a `Reply` with its text, reasoning (provider signature included), tool calls and usage; `Sessions.over(fleet)['id']` keeps a conversation in the shared session log (`<<`, `messages`, `chat(models) { .. }`, `delete()`) under the Java stores' lock. No model framework: the module gains `agentspaces-model-wire` only (GR-B-03 holds).
+- **Fix: the test sources compile again.** `MessagePartsInteropTest` imported LangChain4j, which GR-B-03 keeps off this project; it now tests the wrappers against a scripted model server.
+
 - Bootstrap parity: global/per-group bootstrap configuration uses the shared framework-free chain, with custom locator/factory/DNS injection and core-managed recovery. Groovy YAML, DSL, and notebooks retain their locator configuration.
 
 - Configure peer's **Request to join…** asks a personal workspace to admit the peer to one of its invite groups: it shows the verification code the owner compares, waits for them, and puts the credential in the group's `join-credential` (`JoinRequest`).

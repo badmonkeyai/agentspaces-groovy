@@ -41,9 +41,40 @@ class ObservationAdapter implements AutoCloseable {
              def g = runtime.context(name).group()
              def cards=g.discovery().find(Advertisement,{ad->ad instanceof AssetCard||ad instanceof ModelCard||ad instanceof AgentCard||ad instanceof AppCard} as java.util.function.Predicate)
              cards=cards.sort(false){ad->(ad instanceof AssetCard?'0':ad instanceof ModelCard?'1':ad instanceof AgentCard?'2':'3')+ad.id()}
-             [name:name, members:view.members().take(1000), ads:view.ads().take(1000), spaces:g.spaceNames().toList().sort(),
+             [name:name, members:view.members().take(1000), ads:view.ads().take(1000), spaces:g.spaceNames().toList().sort(), spaceCatalog:spaceCatalog(name,g,cards),
               cards:cards.take(200).collect{cardRow(name,it,budget)},cardsOmitted:Math.max(0,cards.size()-200)]
          }]
+    }
+    static List<Map> spaceCatalog(String name,def group,List cards) {
+        Map<String,Map> rows=[:]
+        def entry={String space -> rows.computeIfAbsent(space){[group:name,space:space,attached:false,advertised:false,types:[],issuers:[],bindings:[]]} }
+        group.spaceNames().toList().sort().take(1000).each{entry(it as String).attached=true}
+        group.discovery().find(SpaceAdvertisement,{true} as java.util.function.Predicate).take(1000).each { ad ->
+            Map row=entry(ad.spaceName())
+            Map policy=[strategy:ad.strategy().name(),admission:ad.admission().name(),replication:ad.replication().name()]
+            if(row.advertised && policy.any{k,v->row[k]!=v})row.conflicting=true
+            row.putAll(policy);row.advertised=true
+            row.types.addAll(ad.schemaHints());row.issuers.add(ad.issuer().value())
+            row.observedAdvertisement=ad.id();row.expiresAt=ad.issued().plus(ad.ttl()).toString()
+        }
+        cards.take(200).each { card ->
+            Map bound=cardRow(name,card,SnapshotValues.budget())
+            bound.spaces.each { space ->
+                Map row=entry(space as String);row.bindings.add(bound.title)
+                if(space==bound.browseSpace&&bound.browseType)row.types.add(bound.browseType)
+            }
+        }
+        // Created team spaces (harness-spaces): what each is for and who made it, even before the PWS opens one.
+        Map<String,Map> infos=HarnessTypes.infos(group)
+        infos.each{space,info->if(HarnessTypes.team(space as String)){Map row=entry(space as String);row.putAll(info);row.created=true}}
+        rows.values().each{row->
+            // The advertised schema names stay in schemas; types are the local class names they and the space's
+            // harness records stand for, so a registered type matches them.
+            row.schemas=row.types.unique().sort().take(100)
+            row.types=(row.types.collect{HarnessTypes.localName(it as String)?:it}.findAll{it!='java.lang.Object'}+HarnessTypes.typesFor(row.space as String,row.kinds as List))
+            ['types','issuers','bindings'].each{key->row[key]=row[key].unique().sort().take(100)}
+        }
+        rows.values().toList().sort{it.space}.take(150)
     }
     static Map cardRow(String group,Advertisement card,Map budget){
         String kind,title;Set<String> spaces=new LinkedHashSet<>()

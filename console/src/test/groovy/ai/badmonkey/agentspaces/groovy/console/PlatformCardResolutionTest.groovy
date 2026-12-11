@@ -17,7 +17,7 @@ class PlatformCardResolutionTest {
             def host=owner.runtime.context('shop').group()
             def provider=[describeAssets:{g,issuer,now->[new AssetCard('plain',issuer,g,now,Duration.ofMinutes(1),'plain-tool','uri','Platform-style tool','mcp:tool:plain','PT1M',[:],[mode:'invoke','invoke-ops':'call','input-schema':'{}'])]},
               query:{a,p->ai.badmonkey.agentspaces.connect.AssetProvider.QueryResult.failed('not-readable')},
-              invoke:{a,op,p,id,requester->def args=ai.badmonkey.agentspaces.cards.AssetCalls.decode(['input-schema':'{}'],p);ai.badmonkey.agentspaces.connect.AssetProvider.InvokeResult.of([value:args.values().value.toString()])}] as ai.badmonkey.agentspaces.connect.AssetProvider
+              invoke:{a,op,p,id,requester,signer=null,attestingKey=null->def args=ai.badmonkey.agentspaces.cards.AssetCalls.decode(['input-schema':'{}'],p);ai.badmonkey.agentspaces.connect.AssetProvider.InvokeResult.of([value:args.values().value.toString()])}] as ai.badmonkey.agentspaces.connect.AssetProvider
             connector=new ai.badmonkey.agentspaces.connect.ConnectorRuntime(host.space('data'),host.discovery(),host.identity(),'plain-provider',provider,host.id(),host.clock(),Duration.ofSeconds(30));connector.start()
             def ctx=new WorkflowContext(reader.runtime.context('shop').group(),[tool:[logicalName:'plain-tool',protocol:'aspace:cap/asset-invoke',operation:'call']])
             ConsolePeerTest.until{try{ctx.resolve('tool')!=null}catch(IllegalStateException e){false}}

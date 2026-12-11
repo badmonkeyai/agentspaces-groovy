@@ -89,6 +89,7 @@ class WorkspaceWindow {
     final javax.swing.Timer browseTimer
     List<Map> objectRows=[]
     Map lastReadTarget=[:]
+    List<Map> discoveredSpaces=[]
     ObjectForm objectForm
     final JLabel banner = new JLabel('Offline. Open a workspace, choose configuration, then Start Session.')
     final JLabel footer = new JLabel('Scripts run with full local JVM permissions. Opening a file executes nothing.')
@@ -155,7 +156,11 @@ class WorkspaceWindow {
                 group.selectedItem = target.group
                 if (target.space) space.selectedItem = target.space
                 chooseBrowserType(target.group as String,target.space as String)
-                if(observations!=null)browse()
+                if(target.type in kernel.schemas.names())type.selectedItem=target.type
+                Map row=spaceDescription(target.group as String,target.space as String)
+                entries.text=pretty(row)
+                if(row.attached!=false){if(observations!=null && this.target(type) in kernel.schemas.names())browse();else browserStatus.text='Select or register a matching local record type to browse. Advertised hints are shown in Details / metadata.'}
+                else browserStatus.text='Advertised space · right-click Create browsing notebook to attach a separate peer.'
             }
         }
         tree.addMouseListener(new MouseAdapter(){
@@ -238,7 +243,7 @@ class WorkspaceWindow {
         def browserTop=new JPanel(new BorderLayout(4,4))
         browserTop.add(target,BorderLayout.CENTER)
         def browserActions=new JPanel(new FlowLayout(FlowLayout.LEFT))
-        browserActions.add(button('Refresh objects'){this.browse()});browserActions.add(button('+ New object…'){newObject()})
+        browserActions.add(button('Refresh objects'){this.browse()});browserActions.add(button('Generate cell…'){spaceCellMenu().show(browserPanel,10,50)});browserActions.add(button('+ New object…'){newObject()})
         browserTop.add(browserActions,BorderLayout.SOUTH)
         browserPanel.add(browserTop,BorderLayout.NORTH)
         objects.accessibleContext.accessibleName='Objects in selected space'
@@ -702,6 +707,7 @@ class WorkspaceWindow {
     }
     void chooseBrowserType(String g,String s){
         String preferred=document.layout.spaceTypes?.get(s) ?: (document.layout.browser?.space==s?document.layout.browser?.type:null)
+        if(!preferred)preferred=(spaceDescription(g,s).types?:[]).find{it in kernel.schemas.names()}
         if(preferred in kernel.schemas.names())type.selectedItem=preferred
         else if(kernel.schemas.names().size()==1)type.selectedItem=kernel.schemas.names()[0]
     }
@@ -735,9 +741,48 @@ class WorkspaceWindow {
         if(value instanceof CapabilityLabel){capabilityMenu(value).show(tree,event.x,event.y);return}
         if(!(value instanceof TargetLabel))return
         def popup=new JPopupMenu()
-        def read=new JMenuItem('Browse objects');read.addActionListener{this.browse()};popup.add(read)
-        def add=new JMenuItem('New object…');add.addActionListener{newObject()};popup.add(add)
+        Map row=spaceDescription(value.group as String,value.space as String)
+        def read=new JMenuItem('Browse objects');read.enabled=row.attached!=false;read.addActionListener{this.browse()};popup.add(read)
+        def notebook=new JMenuItem('Create browsing notebook…');notebook.addActionListener{createSpaceNotebook(row)};popup.add(notebook)
+        def generate=new JMenu('Generate notebook cell');populateSpaceCells(generate);popup.add(generate)
+        def add=new JMenuItem('New object…');add.enabled=row.attached!=false;add.addActionListener{newObject()};popup.add(add)
         popup.show(tree,event.x,event.y)
+    }
+    Map spaceDescription(String g,String s){
+        discoveredSpaces.find{it.group==g&&it.space==s}?:[group:g,space:s,attached:true,types:[]]
+    }
+    JPopupMenu spaceCellMenu(Map tags=[:]){def menu=new JPopupMenu();populateSpaceCells(menu,tags);menu}
+    void populateSpaceCells(def menu,Map tags=[:]){
+        ['read':'Read entries','metadata':'Inspect entry metadata','summary':'Summarize entries','watch':'Watch changes','filter':'Read entries matching these tags'].each{op,label->
+            def item=new JMenuItem(label)
+            item.enabled=target(type) in kernel.schemas.names() && (op!='filter'||!tags.empty) && spaceDescription(target(group),target(space)).attached!=false
+            item.addActionListener{insertSpaceCell(op as String,tags)};menu.add(item)
+        }
+        if(!(target(type) in kernel.schemas.names())){def hint=new JMenuItem('Register a local record type to generate cells');hint.enabled=false;menu.add(hint)}
+    }
+    void insertSpaceCell(String operation,Map tags=[:]){
+        if(!(target(type) in kernel.schemas.names())){message('Register the matching local record type first.');return}
+        if(document.layout.mode=='simple'){message('Open a notebook to insert cells.');return}
+        try{insertCell(SpaceSnippets.cell(operation,target(group),target(space),target(type),tags));footer.text='Cell inserted. Review the source, then run it.'}
+        catch(Exception error){message(error.message)}
+    }
+    void createSpaceNotebook(Map row){
+        Path source=explicitConfig
+        if(source==null&&file!=null&&document.session.configRef)source=WorkspaceStore.configPath(file,document.session.configRef as String)
+        if(source==null){message('Configure this peer before creating a browsing notebook.');return}
+        List<String> local=kernel.schemas.names()
+        List<String> matching=(row.types?:[]).findAll{it in local}
+        if(!matching&&target(type) in local)matching=[target(type)]
+        List<Map> setup=document.blocks.findAll{it.kind=='code'&&it.role=='setup'}.collect{new LinkedHashMap(it)}
+        Path config=source
+        background{
+            Map prepared=SpaceNotebooks.prepare(config,row,matching,setup,Files.createTempDirectory('browse-space-'))
+            later{
+                if(closing)return
+                if(openNotebook!=null){def page=openNotebook.call(prepared.document,prepared.file);if(page instanceof WorkspaceWindow)page.startSession({page.fleetViews.selectedIndex=1})}
+                else{def window=new NotebookWindow(prepared.document,prepared.file,prepared.config);window.active().startSession({window.active().fleetViews.selectedIndex=1})}
+            }
+        }
     }
     JPopupMenu capabilityMenu(CapabilityLabel capability){
         def menu=new JPopupMenu()
@@ -771,6 +816,7 @@ class WorkspaceWindow {
     void objectPopup(MouseEvent event){
         if(!event.popupTrigger)return
         int row=objects.rowAtPoint(event.point)
+        if(row>=0 && lastReadTarget!=[group:target(group),space:target(space),type:target(type)]){browserStatus.text='Refresh objects before generating a cell from this selection.';return}
         if(row>=0)objects.setRowSelectionInterval(row,row)
         def popup=new JPopupMenu()
         def add=new JMenuItem('New object…');add.addActionListener{newObject()};popup.add(add)
@@ -779,6 +825,8 @@ class WorkspaceWindow {
             Map values=[:];kernel.schemas.resolve(lastReadTarget.type as String).recordComponents.each{c->values[c.name]=recordField(original,c.name)}
             newObject(values)
         };popup.add(copy)}
+        Map tags=row>=0?(objectRows[objects.convertRowIndexToModel(row)].tags?:[:]):[:]
+        def generate=new JMenu('Generate notebook cell');populateSpaceCells(generate,tags);popup.add(generate)
         popup.show(objects,event.x,event.y)
     }
     void newObject(Map initial=[:]){
@@ -797,6 +845,7 @@ class WorkspaceWindow {
     void browse() {
         if(observations==null){browserStatus.text='Run the notebook or start a session to browse objects.';return}
         if(!target(type)||!(target(type) in kernel.schemas.names())){browserStatus.text='Run the Types cell and select a local record type to browse objects.';return}
+        if(spaceDescription(target(group),target(space)).attached==false){browserStatus.text='Advertised space · create a browsing notebook to attach.';return}
         if(browserBusy)return
         String g=target(group),s=target(space),t=target(type)
         long browserGeneration=kernel.generation
@@ -1151,14 +1200,22 @@ class WorkspaceWindow {
     }
     void renderTree(Map snapshot) {
         cardBrowser.update(snapshot);onDiscovery.call(cardBrowser.total)
-        String fp=snapshot.groups.collect{[name:it.name,members:it.members,ads:it.ads,spaces:it.spaces]}.toString()
+        discoveredSpaces=snapshot.groups.collectMany{g->g.spaceCatalog?:g.spaces.collect{[group:g.name,space:it,attached:true,types:[]]}}
+        String fp=snapshot.groups.collect{[name:it.name,members:it.members,ads:it.ads,spaces:it.spaces,catalog:it.spaceCatalog]}.toString()
         if(fp==treeFingerprint)return
         treeFingerprint=fp
         def root=new DefaultMutableTreeNode('Peer '+snapshot.peer)
         snapshot.groups.each { g ->
             def node=new DefaultMutableTreeNode(g.name)
             def spacesNode=new DefaultMutableTreeNode('Spaces')
-            g.spaces.each { n ->spacesNode.add(new DefaultMutableTreeNode(new TargetLabel(g.name as String,n as String)))}
+            discoveredSpaces.findAll{it.group==g.name}.each { row ->
+                def spaceLabel=new TargetLabel(g.name as String,row.space as String,row.attached==true)
+                if(row.purpose)spaceLabel.put('purpose',row.purpose as String) // a created team space (harness-spaces)
+                if(row.created&&!row.advertised&&!row.attached)spaceLabel.put('pending',true) // described; the PWS has not opened it yet
+                def spaceNode=new DefaultMutableTreeNode(spaceLabel)
+                (row.types?:[]).each{name->def label=new TargetLabel(g.name as String,row.space as String,row.attached==true);label.type=name;spaceNode.add(new DefaultMutableTreeNode(label))}
+                spacesNode.add(spaceNode)
+            }
             node.add(spacesNode)
             def peers=new DefaultMutableTreeNode('Observed peers ('+g.members.size()+')')
             g.members.each { member ->
@@ -1190,7 +1247,7 @@ class WorkspaceWindow {
         if(kernel.runtime==null)return
         String g=target(group)
         background {
-            try {def values=kernel.runtime.context(g).group().spaceNames().toList().sort();later{
+            try {def values=(discoveredSpaces.findAll{it.group==g}*.space+kernel.runtime.context(g).group().spaceNames().toList()).unique().sort();later{
                 if(target(group)!=g)return
                 String selected=target(space)
                 space.removeAllItems();values.each{space.addItem(it)}
@@ -1329,7 +1386,7 @@ class WorkspaceWindow {
         @Override String toString(){'capability: '+type}
     }
     static class TargetLabel extends LinkedHashMap {
-        TargetLabel(String group,String space){put('group',group);put('space',space)}
-        @Override String toString(){get('space')}
+        TargetLabel(String group,String space,boolean attached=true){put('group',group);put('space',space);put('attached',attached)}
+        @Override String toString(){get('type')?:get('space')+(get('attached')?'':get('pending')?' (not opened yet)':' (advertised)')+(get('purpose')?' · '+(get('purpose') as String).take(60):'')}
     }
 }

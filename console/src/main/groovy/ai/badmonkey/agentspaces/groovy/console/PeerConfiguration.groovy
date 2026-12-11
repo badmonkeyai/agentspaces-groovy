@@ -34,7 +34,7 @@ class PeerConfiguration {
         a.groups.eachWithIndex{g,i->
             if(!(g.name instanceof String)||!g.name.trim())throw new IllegalArgumentException('groups['+i+'].name: required')
             if(!names.add(g.name))throw new IllegalArgumentException('groups: duplicate group name '+g.name)
-            if(!g.founding&&!g.join)throw new IllegalArgumentException(g.name+': supply a founding label or an existing join reference')
+            if(!g.founding&&!g.join&&!g['founding-document']&&!g.foundingDocument)throw new IllegalArgumentException(g.name+': supply a founding label, signed founding-document or an existing join reference')
             validateBootstrap(g.bootstrap)
             (g.seeds?:[]).each{endpoint(it as String,g.name+'.seeds')}
             if(!(g.spaces instanceof List)||g.spaces.empty)throw new IllegalArgumentException(g.name+': add at least one space')

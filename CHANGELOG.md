@@ -4,6 +4,16 @@ What changed in the Groovy library, the concurrent bridge and the console, newes
 
 ## Unreleased
 
+- **Fix: published notebook assets after the core signer change (2026-12-10).** Core now calls `AssetProvider.invoke` with the signing agent and its key (7 arguments). A notebook's map-coerced provider routes every `invoke` overload to one closure, so invocations failed with "No signature of method". The closure now takes the two extra arguments as optional.
+- **Console: work in the coding agents' spaces (2026-12-10).** A notebook that joins a personal workspace now opens `harness-tasks`, `harness-notes` and `harness-spaces` beside `files` and `notebook`. The console names the harness records `aspace:harness/Name@1`, as the Rust resident and the PWS do. A peer in such a group has `Task`, `Progress`, `Result`, `Note`, `SpaceInfo` and the other harness records registered from the start, so no Types cell is needed (`HarnessTypes`).
+  - Fleet → Spaces shows what each agent-created `team-…` space is for and who created it, read from `harness-spaces`. A space the PWS has not opened yet is marked "not opened yet".
+  - Each space lists the record types it carries, so a browsing notebook on a `team-…` space opens with read cells.
+  - Advertised schema names now match local types. The original names are kept under `schemas`.
+  - New **Harness** recipes: publish a task the agents can claim (with a random `task.key`), list open tasks and results, read the results of this peer's tasks (`task.publisher`), and write a note. A selected `team-…` space is used in place of the defaults.
+  - **Release note:** the console now depends on `ai.badmonkey.agentspaces:agentspaces-harness-records`, which is not yet on Maven Central. Publish it first, from `agentspaces-harness` with `mvn -Pcentral-publish -pl records -am clean deploy`, then release this console.
+
+- Console: **Load → Personal Workspaces** verifies the PWS beacon and joins its group in a dedicated notebook peer. Fleet browsing now includes advertised spaces, type hints and policy metadata; context menus create separate browsing notebooks and generate bounded read, metadata, summary, tag-filter and managed watch cells. Existing notebook peers keep running.
+
 - **Streaming:** `Models.stream(onText:, onThinking:, onRestart:) { .. }` streams a call through any fleet model server, starting over when another server takes the request, and cancels at the timeout.
 
 - **The fleet model service and session log, in Groovy's idiom** (`ai.badmonkey.agentspaces.groovy.models`; srad/agentspaces-springai-agent.md §10.15). `Models.over(fleet).chat { user '..'; assistant earlierReply }` calls any Spring AI or LangChain4j model server and answers a `Reply` with its text, reasoning (provider signature included), tool calls and usage; `Sessions.over(fleet)['id']` keeps a conversation in the shared session log (`<<`, `messages`, `chat(models) { .. }`, `delete()`) under the Java stores' lock. No model framework: the module gains `agentspaces-model-wire` only (GR-B-03 holds).

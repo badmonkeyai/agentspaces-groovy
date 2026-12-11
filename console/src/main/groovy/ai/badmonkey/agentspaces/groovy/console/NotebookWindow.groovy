@@ -56,7 +56,7 @@ class NotebookWindow {
         create.addActionListener{popup(create,['New window':{newWindow()},'New notebook':{addNotebook(WorkspaceStore.empty())},'New card service…':{CatalogWorkbench.choose(this)},'New LLM task agent':{InfrastructureNotebooks.open(this,'llm')},'New recoverable workflow':{InfrastructureNotebooks.open(this,'recovery')},'New managed flow':{InfrastructureNotebooks.open(this,'deployment')},'New A2UI chart feed':{InfrastructureNotebooks.open(this,'a2ui')},'New artifact collection':{InfrastructureNotebooks.open(this,'content')},'Workflow designer…':{WorkflowDesigner.open(this)},'New Groovy File':{addNotebook(NotebookTemplates.simple())},'New Clojure notebook':{Map cljDoc=NotebookFiles.clojure('(+ 20 22)');cljDoc.layout.mode='stack';addNotebook(cljDoc)},'New Clojure File':{addNotebook(NotebookFiles.clojure(';; Clojure notebook\n(+ 20 22)'))}])};menu.add(create)
         def load=WorkspaceWindow.button('Load'){}
         load.addActionListener{
-            Map examples=['Getting started':{addNotebook(NotebookTemplates.tutorial())},
+            Map examples=['Personal Workspaces':{PersonalWorkspaces.open(this)},'Getting started':{addNotebook(NotebookTemplates.tutorial())},
                 'Readiness Notebooks':{ReadinessNotebooks.openAll(this)},
                 'Clojure market analysis':{MarketNotebooks.openAll(this)},
                 'Card catalog':['Groovy':{CatalogNotebooks.open(this,'groovy')},'Clojure':{CatalogNotebooks.open(this,'clojure')}],

@@ -1,11 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
-  <parent><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-groovy-parent</artifactId><version>0.8.0-SNAPSHOT</version></parent>
+  <parent><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-groovy-parent</artifactId><version>0.8.0</version></parent>
   <artifactId>agentspaces-groovy-console</artifactId>
   <name>AgentSpaces Groovy :: Console</name>
   <description>A local multi-block Groovy workspace with AgentSpaces exploration and messaging.</description>
+  <properties>
+    <!-- The harness records (aspace:harness/Name@1) the console reads and writes in harness-* and team-* spaces.
+         agentspaces-harness-records is published from agentspaces-harness (-Pcentral-publish); release it before this console. -->
+    <agentspaces-harness.version>0.8.0</agentspaces-harness.version>
+  </properties>
   <dependencies>
+    <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-harness-records</artifactId><version>${agentspaces-harness.version}</version></dependency>
     <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-a2ui</artifactId><version>${agentspaces.version}</version></dependency>
     <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-example-cards-ginq</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>ai.badmonkey.agentspaces</groupId><artifactId>agentspaces-model-wire</artifactId><version>${agentspaces.version}</version></dependency>

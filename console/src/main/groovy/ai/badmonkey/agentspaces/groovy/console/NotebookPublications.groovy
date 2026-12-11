@@ -150,7 +150,7 @@ class NotebookPublications {
                     if(!AssetCalls.decode(access,params).values().isEmpty())return AssetProvider.QueryResult.failed('This snapshot accepts no parameters')
                     AssetProvider.QueryResult.of(table)
                 },
-                invoke:{String requested,String operation,Map params,String invocationId,def requester->
+                invoke:{String requested,String operation,Map params,String invocationId,def requester,def signer=null,def attestingKey=null-> // map coercion routes every invoke overload here, the 7-argument one included
                     if(requested!=asset||!operations.containsKey(operation))return AssetProvider.InvokeResult.failed('unknown-operation','notebook','Unknown operation')
                     try{
                         def decoded=AssetCalls.decode(access,params)

@@ -54,7 +54,8 @@ class SessionKernel implements AutoCloseable {
             def properties = NotebookBootstrap.properties(yaml)
             if(properties.keystore && !Path.of(properties.keystore).absolute)properties.keystore=yaml.toAbsolutePath().parent.resolve(properties.keystore).normalize().toString()
             FleetShell.refuseServing(properties)
-            FleetRuntime next = Fleet.builder(properties).start()
+            // Harness records under their aspace:harness names, so harness-* and team-* spaces decode (HarnessTypes).
+            FleetRuntime next = Fleet.builder(properties).schemaRegistry(HarnessTypes.registry()).start()
             try {
                 if (defaultGroup && !next.spaces().groupNames().contains(defaultGroup)) throw new IllegalArgumentException('session.defaultGroup: group is not joined')
                 synchronized (this) {
@@ -86,6 +87,9 @@ class SessionKernel implements AutoCloseable {
         schemas.clear()
         declarations.clear()
         if (runtime != null) {
+            // A peer in a coding-agent group browses its records without a Types cell.
+            if (runtime.spaces().groupNames().any { g -> runtime.context(g).group().spaceNames().any { HarnessTypes.harnessSpace(it as String) } })
+                HarnessTypes.records().each { schemas.register(it) }
             FleetShell.bindings(runtime).each { k,v -> binding.setVariable(k,v) }
             if (defaultGroup) binding.setVariable('space', { String name -> runtime.context(defaultGroup).group().space(name) })
             binding.setVariable('bind', { Object agent ->

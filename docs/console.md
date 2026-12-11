@@ -492,3 +492,67 @@ the window cancels the pending sequence. Tabs added during a run are picked up o
 the next Run all; closed queued tabs are skipped. A successful waiting/not-ready
 result still means the cell finished normally, so review dependency status when
 providers have not yet appeared.
+
+### Load Personal Workspaces and explore a space
+
+Choose **Load → Personal Workspaces** to discover the local PWS through
+`~/.agentspaces/pws.json` or `AGENTSPACES_PWS`. The console verifies the signed
+beacon and its configured identity pins, creates a separate notebook peer, and
+joins the beacon's `home` group (or `AGENTSPACES_PWS_GROUP`). The runtime keeps
+the beacon configuration for bootstrap recovery. `AGENTSPACES_PWS=off` disables
+this discovery. An unavailable or invalid PWS reports an error in the status bar;
+it does not silently found a different group.
+
+In **Fleet → Topology → group → Spaces**, attached replicas appear by name; spaces known
+only through advertisements or card bindings carry **(advertised)**. Expand a
+space to see advertised type hints. Details / metadata includes the observed
+policy, issuers, card bindings and whether the replica is attached. Hints are
+names, not executable definitions: register the application's compatible local
+record types before reading objects. The catalog displays up to 150 spaces per group. This is a bounded local view, not a global
+inventory; discovery and replication can lag.
+
+Right-click a space and choose **Create browsing notebook…** to open a separate
+peer without stopping the current notebook. The new peer joins the same group
+and attaches the space. Automatic attachment requires a complete, consistent
+advertisement with group admission and full replication; allowlists, credentials
+and sharding require explicit configuration. Invite groups require a fresh local
+PWS invite for the new peer. Non-local security profiles require explicit peer
+identity/transport configuration. Each new peer has its own identity and port.
+
+Right-click a space/type or object and choose **Generate notebook cell**, or use
+**Generate cell…** above the object table. Available templates read up to 200
+entries, inspect metadata, summarize the local sample, or watch typed changes.
+An object's string tags can seed a filtered read. Generated cells are Groovy,
+including in a Clojure notebook. Insertion executes nothing; review the code and
+click Run. Watches have a two-minute lease and belong to the cell's managed
+resources, so Stop closes them. Missing local types disable typed generation.
+
+### Work with your coding agents in the same spaces
+
+Coding agents (Claude Code, Codex) share work through the AgentSpaces harness. Their resident joins the same PWS
+home group as the console. A notebook loaded through **Personal Workspaces** joins the agents' `harness-tasks`,
+`harness-notes` and `harness-spaces` beside `files` and `notebook`, so the console works in the agents' own spaces.
+
+- **Their records are already registered.** The console names `Task`, `Progress`, `Result`, `Note`, `SpaceInfo` and
+  the other harness records `aspace:harness/Name@1`, as the agents do. A peer in a harness group therefore reads them
+  with no Types cell.
+- **Team spaces show their purpose.** An agent creates a `team-…` space for a piece of work and describes it in
+  `harness-spaces`; the PWS then opens it. Fleet → Spaces shows each team space with what it is for, and Details
+  shows who created it. A space the PWS has not opened yet is marked **(not opened yet)**. Right-click a team space
+  and choose **Create browsing notebook…** to open it; its read cells for tasks and notes are already in place.
+- **Harness recipes.** In the **Harness** category of the Recipe Book:
+  - **publish a task** writes a `Task` with a random `task.key` tag; an agent claims it with `task_claim`.
+  - **open tasks and results** lists what is open and what is finished.
+  - **my results** reads the `Result`s whose `task.publisher` is this peer.
+  - **write a note** adds a `Note` the agents find with their note search.
+
+  Select a `team-…` space first to use it in place of the default spaces.
+- **Agents ask before acting on your tasks.** A task from the console is not from one of the agent's own sessions,
+  so the agent shows its user the brief before acting on it. Write the brief so it stands alone.
+
+Browsing notebooks include instructions, disabled copies of local setup cells,
+and read cells for matching registered types. Review setup before enabling it.
+They start only the peer, not their source cells. New PWS/browsing notebooks and
+peer configurations initially live in a temporary directory; save or export the
+project to retain them. Admission credentials stay in the separate peer YAML,
+not in generated cells.

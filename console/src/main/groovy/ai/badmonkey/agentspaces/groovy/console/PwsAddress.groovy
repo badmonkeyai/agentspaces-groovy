@@ -121,7 +121,7 @@ class PwsAddress {
     static Map configuration(Map group,String invite=null,Path keystore=null){
         Map bootstrap=[url:group.beacon,'url-allow-plain':group.loopback!=false||group.pinned==true,'url-allow-private':true]
         if(group.signer&&group.pinned)bootstrap['beacon-peer']=group.signer
-        Map g=[name:group.name,join:group.join,seeds:group.seeds,bootstrap:bootstrap,spaces:[[name:'files'],[name:'notebook']]]
+        Map g=[name:group.name,join:group.join,seeds:group.seeds,bootstrap:bootstrap,spaces:SPACES.collect{[name:it]}]
         // A port of its own, so two notebooks on this machine never contend for one.
         int port=new ServerSocket(0,0,InetAddress.loopbackAddress).withCloseable{it.localPort}
         Map a=[bind:'127.0.0.1:'+port,security:[profile:'dev-local'],
@@ -148,6 +148,12 @@ class PwsAddress {
         key.startsWith(INVITE_PREFIX)?key:null
     }
 
+    /**
+     * The spaces a peer joining the PWS opens: files (file sharing), notebook (this notebook's own scratch space;
+     * the PWS does not hold it), and the coding-agent harness's task, note and created-space spaces, so the console
+     * works in the same spaces as the agents (HarnessTypes). A team-* space is opened by a browsing notebook.
+     */
+    static final List<String> SPACES=['files','notebook',HarnessTypes.TASKS,HarnessTypes.NOTES,HarnessTypes.SPACES].asImmutable()
     static final String INVITE_PREFIX='aspace-inv1-'
     private static final String ALPHABET='0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 

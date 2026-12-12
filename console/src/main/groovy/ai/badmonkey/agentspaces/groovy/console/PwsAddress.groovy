@@ -149,11 +149,12 @@ class PwsAddress {
     }
 
     /**
-     * The spaces a peer joining the PWS opens: files (file sharing), notebook (this notebook's own scratch space;
-     * the PWS does not hold it), and the coding-agent harness's task, note and created-space spaces, so the console
-     * works in the same spaces as the agents (HarnessTypes). A team-* space is opened by a browsing notebook.
+     * The spaces a peer joining the PWS opens: files (file sharing), data (where the console's recipes and
+     * card-catalog notebooks write; the PWS holds it too, so it is kept while no notebook is open), and the
+     * coding-agent harness's task, note and created-space spaces, so the console works in the same spaces as the
+     * agents (HarnessTypes). A team-* space is opened by a browsing notebook.
      */
-    static final List<String> SPACES=['files','notebook',HarnessTypes.TASKS,HarnessTypes.NOTES,HarnessTypes.SPACES].asImmutable()
+    static final List<String> SPACES=['files','data',HarnessTypes.TASKS,HarnessTypes.NOTES,HarnessTypes.SPACES].asImmutable()
     static final String INVITE_PREFIX='aspace-inv1-'
     private static final String ALPHABET='0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 

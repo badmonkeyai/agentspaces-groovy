@@ -22,7 +22,7 @@ class PersonalWorkspaceBrowsingTest {
             ai.badmonkey.agentspaces.api.ad.GroupAdvertisement.GossipParameters.defaults(),
             java.time.Instant.now(),java.time.Duration.ofDays(1))
         String document=Base64.encoder.encodeToString(ai.badmonkey.agentspaces.common.codec.CborCodec.defaultCodec().toBytes(founding))
-        root.agentspaces.groups=[[name:'home','founding-document':document,spaces:[[name:'files'],[name:'notebook']]]]
+        root.agentspaces.groups=[[name:'home','founding-document':document,spaces:[[name:'files'],[name:'data']]]]
         root
     }
 

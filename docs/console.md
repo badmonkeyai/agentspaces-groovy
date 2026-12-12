@@ -531,7 +531,9 @@ resources, so Stop closes them. Missing local types disable typed generation.
 
 Coding agents (Claude Code, Codex) share work through the AgentSpaces harness. Their resident joins the same PWS
 home group as the console. A notebook loaded through **Personal Workspaces** joins the agents' `harness-tasks`,
-`harness-notes` and `harness-spaces` beside `files` and `notebook`, so the console works in the agents' own spaces.
+`harness-notes` and `harness-spaces` beside `files` and `data`, so the console works in the agents' own spaces.
+`data` is the space the recipes and card-catalog notebooks write to; the PWS holds it too, so what they write is
+kept while no notebook is open.
 
 - **Their records are already registered.** The console names `Task`, `Progress`, `Result`, `Note`, `SpaceInfo` and
   the other harness records `aspace:harness/Name@1`, as the agents do. A peer in a harness group therefore reads them

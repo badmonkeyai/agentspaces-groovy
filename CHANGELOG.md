@@ -2,7 +2,9 @@
 
 What changed in the Groovy library, the concurrent bridge and the console, newest first. The Java core's history is in `docs/dvit/CHANGELOG.md` of the AgentSpaces workspace.
 
-## Unreleased
+## Unreleased: 0.8.0
+
+- **Version bump only: `agentspaces-card-contract`, `agentspaces-example-cards` and `agentspaces-example-cards-ginq`.** No functional changes since 0.7.0; they move to 0.8.0 with the rest of the project.
 
 - **Fix: published notebook assets after the core signer change (2026-12-10).** Core now calls `AssetProvider.invoke` with the signing agent and its key (7 arguments). A notebook's map-coerced provider routes every `invoke` overload to one closure, so invocations failed with "No signature of method". The closure now takes the two extra arguments as optional.
 - **Console: work in the coding agents' spaces (2026-12-10).** A notebook that joins a personal workspace now opens `harness-tasks`, `harness-notes` and `harness-spaces` beside `files` and `data`. `data` replaces the unused `notebook` space a PWS notebook used to open: it is the space the recipes and card-catalog notebooks write to, and the PWS holds it (2026-12-11). The console names the harness records `aspace:harness/Name@1`, as the Rust resident and the PWS do. A peer in such a group has `Task`, `Progress`, `Result`, `Note`, `SpaceInfo` and the other harness records registered from the start, so no Types cell is needed (`HarnessTypes`).

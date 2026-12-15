@@ -36,7 +36,8 @@ class ProjectExplorerDesktopTest {
                 window.openPath(notebook)
             }
             ConsolePeerTest.until{window.notebooks.size()==2}
-            assertThat(window.active().document.title).isEqualTo('Saved project notebook')
+            // addNotebook adds the page before it selects its tab, in one EDT task: read the selection on the EDT
+            SwingUtilities.invokeAndWait{assertThat(window.active().document.title).isEqualTo('Saved project notebook')}
             SwingUtilities.invokeAndWait{window.editors.selectedIndex=0;window.active().runNotebookButton.doClick()}
             ConsolePeerTest.until{window.active().notebookState.text=='✓ Notebook complete'}
             def page=window.active()

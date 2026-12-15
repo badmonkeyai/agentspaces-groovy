@@ -56,11 +56,23 @@ console/bin/agentspaces-groovy-console --project . analysis.agconsole.json scrat
 
 Right-click a regular project file and choose **Add to space…**. Start the selected notebook's peer first. The form confirms its target group and space, the project-relative path, and the size before publication. This is a file-content snapshot of the saved disk file; it does not publish unsaved editor changes.
 
-Files use the group's named persistent-tree location **file-share**, keyed by `<space>/<project-relative-path>`; for example `catalogue/data/report.csv`. Re-publishing the same key updates that map entry. The bytes are chunked into the content/PDT store, while a `SharedFile` metadata record with tags `location=file-share` and `key=…` is written to the selected space under a 30-minute lease. Space Details selects that record type after a successful upload so you can see the name, content root, size, and key. File sharing is explicit; it does not execute the file or automatically invoke a consuming application's intake.
+Files use the group's named persistent-tree location **file-share**, keyed by `<space>/<project-relative-path>`; for example `catalogue/data/report.csv`. Re-publishing the same key updates that map entry, and publishing an unchanged file leaves the map as it is. The console chunks the bytes into the content/PDT store, then writes a `SharedFile` metadata record with tags `location=file-share` and `key=…` to the selected space under a 30-minute lease. Space Details selects that record type after a successful upload so you can see the name, content root, size, and key. File sharing is explicit; it does not execute the file or automatically invoke a consuming application's intake.
 
-The default tutorial peer enables content and persistent trees with in-memory stores. For an existing peer YAML, use **Configure peer → File sharing → Enable content and persistent trees**, then **Save & restart peer**. Peers fetching files need those capabilities too. Store configuration already present in YAML is preserved. Files are limited to 64 MiB, and symlink files or files outside the chosen project are rejected. In-memory stores live with the peer; durable storage requires an appropriate runtime store configuration.
+The default tutorial peer enables content and persistent trees with in-memory stores. For an existing peer YAML, use **Configure peer → File sharing → Enable content and persistent trees**, then **Save & restart peer**. Peers fetching files need those capabilities too. The form preserves store configuration already present in YAML. The console takes files up to 64 MiB, and it rejects symlink files and files outside the chosen project. In-memory stores live with the peer; durable storage requires an appropriate runtime store configuration.
 
-In a code cell on an enabled peer, inspect the named map with:
+The right pane's **Shared Files** tab lists the file-share keys of each space in the notebook peer's groups. Click **Refresh shared files** after publishing or joining. To copy files to your computer, select rows of one group and space, click **Download…**, and choose a folder. The console writes each file under that folder at its path within the space, for example `data/report.csv`, through a temporary file it then moves into place. It leaves a file that already holds the shared content as it is, and it keeps a local file whose content differs; the status line counts the files it did not write and names the first three with the reason. It refuses a key that would land outside the folder, such as one holding `..` or a leading `/`, and it skips symbolic-link entries. To withdraw files, select rows of one space and click **Remove from space**. After you confirm, the console removes those keys from the file-share map and cancels the notices this console wrote for them. Members who downloaded a file keep their copy. Download and Remove work for an in-process notebook peer and for an isolated notebook worker alike.
+
+The console uses the Groovy library's file API, `ai.badmonkey.agentspaces.groovy.files.FileShare`, so its rules match those of the Gradle plugin and of Groovy scripts. In a code cell on an enabled peer, share, list, fetch and remove files with it:
+
+```groovy
+def files = fleet.context('shop').files
+files.share('catalogue', projectDir, prefix: 'reports/1.4.0', reportsDir)   // a file, a directory, or a list
+files.list('catalogue', 'reports/').each { println "${it.key} ${it.size}" }
+files.fetch('catalogue', 'reports/**', into: new File('downloads'))
+files.remove('catalogue', 'reports/1.3.0/**')
+```
+
+To inspect the named map itself, read the tree ref:
 
 ```groovy
 def sharedFiles = fleet.context('shop').requiredPdt().treeRef('file-share')
@@ -405,8 +417,9 @@ The top bar groups creation under **New** and bundled examples under **Load**.
 Open, project HTML presentation, project actions, and preferences use icons with
 tooltips. The left pane has **Project**, **Fleet**, and **Recipes** tabs and spans
 the full workspace height. The right pane has **Space Details**, **Shared Files**,
-and **Chat**. Shared Files lists observed file-share metadata for the selected
-notebook's running peer; refresh it after publishing or joining. Content-store
+and **Chat**. Shared Files lists the file-share keys of each space in the selected
+notebook's running peer, with **Download…** and **Remove from space** (see
+[Project Explorer and notebook files](#project-explorer-and-notebook-files)); refresh it after publishing or joining. Content-store
 inspection lives in that panel's Content details tab.
 
 The bottom pane sits beneath the editors and right pane. **Execution** follows

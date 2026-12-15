@@ -91,6 +91,8 @@ class ConsoleWorkerMain {
             }
             case 'sharedFiles':return FileShareService.list(kernel)
             case 'shareFile':return kernel.operation{if((args.generation as long)!=kernel.generation)throw new IllegalStateException('Peer changed; reopen Add to space');FileShareService.publish(kernel,Path.of(args.project as String),Path.of(args.file as String),args.group as String,args.space as String)}
+            case 'downloadFiles':return kernel.operation{if(args.generation!=null&&(args.generation as long)!=kernel.generation)throw new IllegalStateException('Peer changed; refresh shared files');FileShareService.download(kernel,args.group as String,args.space as String,(args.keys?:[]) as List<String>,args.folder?Path.of(args.folder as String):null)}
+            case 'removeFiles':return kernel.operation{if(args.generation!=null&&(args.generation as long)!=kernel.generation)throw new IllegalStateException('Peer changed; refresh shared files');FileShareService.remove(kernel,args.group as String,args.space as String,(args.keys?:[]) as List<String>)}
             case 'notebookNetwork':return NotebookNetworks.describe(kernel.runtime,args.defaultGroup as String)
             case 'awaitNotebookNetwork':return kernel.operation{NotebookNetworks.awaitMembership(kernel.runtime,args.network as Map)}
             case 'capture':return NotebookSnapshot.capture(args.document as Map,args.display as Map,kernel,observations)

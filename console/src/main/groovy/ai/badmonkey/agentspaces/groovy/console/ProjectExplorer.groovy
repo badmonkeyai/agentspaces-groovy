@@ -1,6 +1,7 @@
 /* Copyright 2026 Bad Monkey, Inc. Licensed under the Apache License, Version 2.0. */
 package ai.badmonkey.agentspaces.groovy.console
 
+import ai.badmonkey.agentspaces.groovy.files.FileShare
 import javax.swing.*
 import javax.swing.tree.*
 import javax.swing.event.*
@@ -142,18 +143,18 @@ class ProjectExplorer implements AutoCloseable {
         Path project=directory;long generation=page.kernel.generation
         io.submit{
             try{
-                Map source=FileShareService.inspect(project,file)
+                def source=FileShare.inspect(project,file)
                 WorkspaceWindow.later{
                     if(closed)return
                     def group=new JTextField(WorkspaceWindow.target(page.group)),space=new JTextField(WorkspaceWindow.target(page.space))
                     def form=new JPanel(new GridLayout(0,2,6,6))
-                    ['Group':group,'Space':space,'Location':new JLabel('file-share'),'Project path':new JLabel(source.key as String),'Bytes':new JLabel(source.size.toString())].each{k,v->form.add(new JLabel(k));form.add(v)}
+                    ['Group':group,'Space':space,'Location':new JLabel('file-share'),'Project path':new JLabel(source.path()),'Bytes':new JLabel(source.size().toString())].each{k,v->form.add(new JLabel(k));form.add(v)}
                     if(JOptionPane.showConfirmDialog(window.frame,form,'Add file to space',JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return
                     if(!window.notebooks.contains(page)||page.kernel.generation!=generation){window.status.text='Peer changed; reopen Add to space before publishing';return}
                     def request=page.kernel instanceof IsolatedSession?page.kernel.request('shareFile',[project:project.toString(),file:file.toAbsolutePath().toString(),group:group.text.trim(),space:space.text.trim(),generation:page.kernel.workerGeneration]):page.kernel.operation{FileShareService.publish(page.kernel,project,file,group.text.trim(),space.text.trim())}
                     page.future(request.thenApply{Map result->WorkspaceWindow.later{
                         if(closed||!window.notebooks.contains(page))return
-                        window.status.text='Shared '+source.key+' → '+result.group+'/'+result.space+' · file-share['+result.key+']'
+                        window.status.text='Shared '+source.path()+' → '+result.group+'/'+result.space+' · file-share['+result.key+']'
                         page.group.selectedItem=result.group;page.space.selectedItem=result.space;page.type.selectedItem=result.type;page.browse();window.rightViews.selectedIndex=0
                     };result})
                 }

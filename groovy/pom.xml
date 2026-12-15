@@ -31,7 +31,9 @@
     AgentSpaces in Groovy's idiom: extension methods on the Space API and the
     capability clients, coercions, the fleet and agent DSLs, the FleetScript
     base class, the async twins, the FleetChecker type-checking extension, and
-    the FleetShell. Depends only on stable Groovy 6 features.
+    the FleetShell, and the file API over the file-share map (plain Java in
+    ai.badmonkey.agentspaces.groovy.files). Depends only on stable Groovy 6
+    features.
   </description>
 
   <dependencies>
@@ -115,6 +117,13 @@
     <dependency>
       <groupId>ai.badmonkey.agentspaces</groupId>
       <artifactId>agentspaces-test-support</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- FilesPackageTest (GP-L-02): the file API package refers to no Groovy type. -->
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit</artifactId>
+      <version>1.4.1</version>
       <scope>test</scope>
     </dependency>
   </dependencies>

@@ -156,7 +156,15 @@ take('report', Prepared, returns: Report) { input, ctx ->
 
 Use the feature names and value types advertised by the provider. Parameters are
 encoded as non-null strings. DataQuery returns string-valued rows; invocation
-returns the standard result map. Clojure helpers are
+returns the standard result map. `ctx.items('dataset', [:], timeout: '5s')` reads
+typed items instead (SPEC §6.1a), as Spring AI's `FleetDiscoveryTools.preferItems`
+does: from a card whose `results` key lists `items`, each live item's value with its
+types kept (numbers, booleans, nested maps and lists), tombstones left out; from any
+other card, its text rows, with no typed query sent, so a provider that predates
+typed results still answers. Typed results are checked by default against their
+schema cards (issuer, declaration, digest, and each item): a result that fails
+throws `DataQuery failed: ... does not hold`, and an item that fails its schema is
+left out. `ctx.items('dataset', [:], check: false)` opts out. Clojure helpers are
 `(wf/query! ctx :dataset {} {:timeout "5s"})` and
 `(wf/invoke! ctx :predictor :predict {:utilization "0.7" :slack "2"} {:timeout "5s"})`.
 

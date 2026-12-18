@@ -842,9 +842,21 @@ class WorkspaceWindow {
         })
         objectForm.generationCheck={kernel.generation==generation && !kernel.closed}
     }
+    /**
+     * Why the space browser cannot read yet, or null when a group, a space, and a registered type are all chosen.
+     * Refilling the group and space lists fires the browse timer with an empty selection while a notebook joins;
+     * with a type already chosen (a harness group registers its records at start), an empty group or space must
+     * stop here rather than reach the observation adapter as a read of group '' or space ''.
+     */
+    static String browseRefusal(String g,String s,String t,Collection<String> types){
+        if(!g||!s)return 'Select a group and a space to browse objects.'
+        if(!t||!(t in types))return 'Run the Types cell and select a local record type to browse objects.'
+        null
+    }
     void browse() {
         if(observations==null){browserStatus.text='Run the notebook or start a session to browse objects.';return}
-        if(!target(type)||!(target(type) in kernel.schemas.names())){browserStatus.text='Run the Types cell and select a local record type to browse objects.';return}
+        String refusal=browseRefusal(target(group),target(space),target(type),kernel.schemas.names())
+        if(refusal){browserStatus.text=refusal;return}
         if(spaceDescription(target(group),target(space)).attached==false){browserStatus.text='Advertised space · create a browsing notebook to attach.';return}
         if(browserBusy)return
         String g=target(group),s=target(space),t=target(type)
